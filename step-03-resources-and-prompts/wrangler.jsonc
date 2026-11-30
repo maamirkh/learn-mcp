@@ -1,0 +1,22 @@
+{
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-03",
+	"main": "src/index.ts",
+	// The day this step was created. No nodejs_compat flag: Node.js compatibility
+	// is on by default for compatibility dates from 2026-08-04.
+	// Step 03 was created on 2026-11-30, but the pinned workerd runtime does not
+	// support that date yet, so this uses 2026-11-28, the date step 01 uses.
+	"compatibility_date": "2026-11-28",
+	// Workers KV namespace for the notes. Every copy of the Worker reads the same
+	// store. Step 03 has its own namespace, titled "NOTES-step-03" and created with
+	// `npx wrangler kv namespace create NOTES-step-03`, so it never touches step 02's
+	// notes. The binding is still NOTES, so the code is unchanged. The id isn't a
+	// secret. Local dev and tests use a local KV simulator instead.
+	"kv_namespaces": [
+		{
+			"binding": "NOTES",
+			"id": "34ca20050c83466db3f5b825c6f65772"
+		}
+	]
+}
