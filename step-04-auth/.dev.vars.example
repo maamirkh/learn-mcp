@@ -1,0 +1,12 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and fill in real values.
+
+# The local server's address. In production this comes from the
+# BETTER_AUTH_URL var in wrangler.jsonc instead.
+BETTER_AUTH_URL=http://localhost:8787
+
+# Signs sessions and the OAuth flow, and encrypts the JWT signing keys.
+# Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# Use a different value in production: npx wrangler secret put BETTER_AUTH_SECRET
+# The server refuses to start with this short placeholder, on purpose.
+BETTER_AUTH_SECRET=replace-me

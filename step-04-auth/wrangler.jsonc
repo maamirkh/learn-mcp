@@ -1,0 +1,49 @@
+{
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-04",
+	"main": "src/index.ts",
+	// The day this step was created. No nodejs_compat flag: Node.js compatibility
+	// is on by default for compatibility dates from 2026-08-04.
+	// Step 04 was created on 2026-12-01, but the pinned workerd runtime does not
+	// support that date yet, so this uses 2026-11-28, the date steps 01 to 03 use.
+	"compatibility_date": "2026-11-28",
+	// Serve the Worker at https://learn-mcp-step-04.<subdomain>.workers.dev, the
+	// URL Claude and ChatGPT connect to. Set explicitly rather than by default.
+	"workers_dev": true,
+	// No preview URLs: each preview version would be another public copy of the
+	// server using the same secret and databases, which we don't need.
+	"preview_urls": false,
+	// Better Auth's public address. Not a secret. Change "step01" to your own
+	// workers.dev subdomain. Local dev overrides it from .dev.vars, and the
+	// signing secret BETTER_AUTH_SECRET is set with `wrangler secret put`.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-04.step01.workers.dev"
+	},
+	// Workers KV namespace for the notes. Local dev and tests use a local KV
+	// simulator instead, so this id only matters when deploying.
+	// Step 04 has its own namespace, titled "NOTES-step-04" and created with
+	// `npx wrangler kv namespace create NOTES-step-04`, so it never touches
+	// step 03's live notes. The binding stays NOTES, so the code is unchanged.
+	// The id isn't a secret.
+	"kv_namespaces": [
+		{
+			"binding": "NOTES",
+			"id": "b4d2eab2abfb43f392e94cc5b0c3af1f"
+		}
+	],
+	// Cloudflare D1 holds the auth data only (users, sessions, OAuth clients,
+	// companies and memberships), created with
+	// `npx wrangler d1 create learn-mcp-step-04-auth`. Business data never goes
+	// here. The schema lives in migrations/ and is applied with
+	// `npx wrangler d1 migrations apply learn-mcp-step-04-auth` (--local for dev,
+	// --remote before deploy). The id isn't a secret.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "learn-mcp-step-04-auth",
+			"database_id": "e9708f31-7501-43ad-883f-43b308da74a1",
+			"migrations_dir": "migrations"
+		}
+	]
+}
