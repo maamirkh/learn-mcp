@@ -1,0 +1,42 @@
+{
+  "name": "learn-mcp-step-06",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "test:matrix": "node scripts/matrix.mjs",
+    "deploy": "wrangler deploy",
+    "typecheck": "wrangler types --env-file .dev.vars.example && tsc",
+    "auth:schema": "node scripts/generate-auth-schema.mjs",
+    "db:migrate": "node scripts/migrate.mjs --target dev",
+    "db:migrate:stable": "node scripts/migrate.mjs --target stable",
+    "db:status": "node scripts/migrate.mjs --target dev --status",
+    "db:status:stable": "node scripts/migrate.mjs --target stable --status",
+    "db:seed": "node scripts/seed-company.mjs --target dev",
+    "db:seed:stable": "node scripts/seed-company.mjs --target stable",
+    "catalog:prices": "node scripts/catalog-prices.mjs --target dev",
+    "catalog:prices:stable": "node scripts/catalog-prices.mjs --target stable"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@neondatabase/serverless": "1.2.2",
+    "agents": "0.34.1",
+    "better-auth": "1.7.29",
+    "postgres": "4.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.0",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "4.1.12",
+    "wrangler": "4.169.0"
+  }
+}

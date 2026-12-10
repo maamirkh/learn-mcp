@@ -1,0 +1,78 @@
+{
+  "_comment": "Data-matrix fixtures for the step-06-dev branch only. Three made-up companies: matrix-a and matrix-b are probed against each other, matrix-w is where create_order writes its test orders. Every value is invented. markers are strings that appear only in that company's rows, so finding one in another company's result is a leak. The same product names exist in both matrix-a and matrix-b on purpose (compare_designs looks them up by name), with different prices, cities and dates.",
+  "orgs": {
+    "matrix-a": {
+      "categories": ["Alpha Hardware", "Paper"],
+      "customers": [
+        ["Lakeside Grocers", "orders@lakesidegrocers.example"],
+        ["Hilltop Pharmacy", "store@hilltoppharmacy.example"],
+        ["Alpha Cafe", "owner@alpha-cafe.example"]
+      ],
+      "products": [
+        ["Thermal Receipt Paper 80mm (box of 50)", "Paper", "26.50"],
+        ["Cold-Chain Temperature Logger", "Alpha Hardware", "129.00"],
+        ["Alpha Scanner", "Alpha Hardware", "49.00"]
+      ],
+      "orders": [
+        ["MA-0001", "2026-01-05", "orders@lakesidegrocers.example", "Alphaville"],
+        ["MA-0002", "2026-02-10", "store@hilltoppharmacy.example", "Alphaville"],
+        ["MA-0003", "2026-03-15", "owner@alpha-cafe.example", "Alphaville"],
+        ["MA-0004", "2026-03-20", "orders@lakesidegrocers.example", "Alpha Harbor"]
+      ],
+      "unallocated": [["MA-0004", 9001, "100.00"]],
+      "items": [
+        ["MA-0001", "Thermal Receipt Paper 80mm (box of 50)", 2, "26.50", null],
+        ["MA-0001", "Alpha Scanner", 1, "49.00", null],
+        ["MA-0002", "Cold-Chain Temperature Logger", 1, "129.00", null],
+        ["MA-0003", "Thermal Receipt Paper 80mm (box of 50)", 3, "25.00", null],
+        ["MA-0004", "Thermal Receipt Paper 80mm (box of 50)", null, null, 9001],
+        ["MA-0004", "Alpha Scanner", null, null, 9001]
+      ],
+      "expect": {
+        "categories": 2, "customers": 3, "products": 3, "orders": 4, "order_items": 6,
+        "unallocated_amounts": 1, "sales_amounts": 5, "total": "406.00"
+      },
+      "markers": ["MA-0", "Alphaville", "Alpha Harbor", "Alpha Cafe", "alpha-cafe", "Alpha Hardware", "Alpha Scanner", "406.00"]
+    },
+    "matrix-b": {
+      "categories": ["Beta Hardware", "Paper"],
+      "customers": [
+        ["Lakeside Grocers", "orders@lakesidegrocers.example"],
+        ["Hilltop Pharmacy", "store@hilltoppharmacy.example"],
+        ["Beta Bakery", "owner@beta-bakery.example"]
+      ],
+      "products": [
+        ["Thermal Receipt Paper 80mm (box of 50)", "Paper", "77.70"],
+        ["Cold-Chain Temperature Logger", "Beta Hardware", "88.80"],
+        ["Beta Label Printer", "Beta Hardware", "66.60"]
+      ],
+      "orders": [
+        ["MB-0001", "2026-01-06", "orders@lakesidegrocers.example", "Betatown"],
+        ["MB-0002", "2026-02-11", "owner@beta-bakery.example", "Betatown"],
+        ["MB-0003", "2026-03-16", "store@hilltoppharmacy.example", "Betatown"]
+      ],
+      "unallocated": [["MB-0002", 9002, "55.50"]],
+      "items": [
+        ["MB-0001", "Thermal Receipt Paper 80mm (box of 50)", 5, "77.70", null],
+        ["MB-0002", "Beta Label Printer", 2, "66.60", null],
+        ["MB-0002", "Cold-Chain Temperature Logger", null, null, 9002],
+        ["MB-0003", "Cold-Chain Temperature Logger", 1, "88.80", null]
+      ],
+      "expect": {
+        "categories": 2, "customers": 3, "products": 3, "orders": 3, "order_items": 4,
+        "unallocated_amounts": 1, "sales_amounts": 4, "total": "666.00"
+      },
+      "markers": ["MB-0", "Betatown", "Beta Bakery", "beta-bakery", "Beta Hardware", "Beta Label Printer", "77.70", "88.80", "66.60", "388.50", "666.00", "55.50"]
+    },
+    "matrix-w": {
+      "categories": ["Write Test"],
+      "customers": [["Write Test Customer", "buyer@matrix-w.example"]],
+      "products": [["Write Test Widget", "Write Test", "10.00"]],
+      "orders": [["MW-0001", "2026-01-01", "buyer@matrix-w.example", "Writeville"]],
+      "unallocated": [],
+      "items": [["MW-0001", "Write Test Widget", 1, "10.00", null]],
+      "expect": null,
+      "markers": ["MW-0", "Writeville", "Write Test", "matrix-w.example"]
+    }
+  }
+}

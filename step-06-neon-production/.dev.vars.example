@@ -1,0 +1,28 @@
+# Local secrets for `wrangler dev` go in .dev.vars (never committed).
+# Copy this file to .dev.vars and fill in real values. Everything in .dev.vars
+# is loaded into the Worker, so it holds only what the Worker itself needs.
+
+# The local server's address. In production this comes from the
+# BETTER_AUTH_URL var in wrangler.jsonc instead.
+BETTER_AUTH_URL=http://localhost:8787
+
+# Signs sessions and the OAuth flow, and encrypts the JWT signing keys.
+# Generate one with: node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+# Use a different value in production: npx wrangler secret put BETTER_AUTH_SECRET
+# The server refuses to start with this short placeholder, on purpose.
+BETTER_AUTH_SECRET=replace-me
+
+# The Worker has no DATABASE_URL from step 6 on: it reaches Neon only through
+# the HYPERDRIVE binding (see wrangler.jsonc). Two more files, both never
+# committed, hold the other connection strings:
+#
+# 1. .env (read by Wrangler itself, not loaded into the Worker while .dev.vars
+#    exists): the local stand-in for Hyperdrive, the step-06-dev branch's
+#    direct (non-pooler) connection string as the stockroom_app role:
+#      CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgresql://stockroom_app:<password>@<step-06-dev direct host>/<database>?sslmode=require
+#
+# 2. .env.owner.dev and .env.owner.stable, one line each, read only by
+#    npm run db:migrate / db:status / db:seed (and their :stable versions):
+#      DATABASE_URL=<the owner role's connection string for step-06-dev, or for step-06>
+#    The owner role runs migrations and may have BYPASSRLS, so it never goes
+#    in .dev.vars or in Hyperdrive.
