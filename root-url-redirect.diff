@@ -1,0 +1,89 @@
+--- a/src/worker.ts
++++ b/src/worker.ts
+@@ -144,7 +144,24 @@
+           ? Response.json(result.context)
+           : Response.json({ error: result.error }, { status: result.status });
+       }
++      if (request.method === "GET" || request.method === "HEAD") {
++        // The site's front door: the account page, which sends anyone who is
++        // not signed in on to /sign-in. Nothing else is served at "/".
++        if (url.pathname === "/") return pageRedirect(303, "/account");
++        // A page address typed with a trailing slash ("/sign-in/") goes to the
++        // page itself, query kept (it may carry a signed app connection).
++        // Only exact page names qualify, so the target is always one of our
++        // own fixed paths, never another host.
++        if (url.pathname.length > 1 && url.pathname.endsWith("/") && isAuthPage(url.pathname.slice(0, -1))) {
++          return pageRedirect(308, url.pathname.slice(0, -1) + url.search);
++        }
++      }
+       return new Response("Not found", { status: 404 });
+     },
+   } satisfies ExportedHandler<Env>;
+ }
++
++/** A same-site redirect that no cache keeps. `location` is always one of this Worker's own paths. */
++function pageRedirect(status: 303 | 308, location: string): Response {
++  return new Response(null, { status, headers: { location, "cache-control": "no-store" } });
++}
+--- a/test/pages.test.ts
++++ b/test/pages.test.ts
+@@ -91,6 +91,43 @@
+     }
+   });
+ 
++  it("sends the site's root URL to the account page, and on to sign in when signed out", async () => {
++    const anon = new Browser(email());
++    for (const method of ["GET", "HEAD"]) {
++      const root = await anon.fetch("/", { method });
++      expect(root.status, method).toBe(303);
++      expect(root.headers.get("location")).toBe("/account");
++      expect(root.headers.get("cache-control")).toBe("no-store");
++    }
++    const account = await anon.fetch("/account");
++    expect(account.status).toBe(303);
++    expect(account.headers.get("location")).toBe("/sign-in");
++    const signIn = await anon.fetch("/sign-in");
++    expect(signIn.status).toBe(200);
++    expect(await checkPage(signIn)).toContain("Sign in to Stockroom");
++    // Signed in, the same root URL lands on the account page itself.
++    const user = new Browser(email());
++    await signUpViaPage(user);
++    expect((await user.fetch("/")).headers.get("location")).toBe("/account");
++    expect((await user.fetch("/account")).status).toBe(200);
++    // Only GET and HEAD: nothing else is served at the root.
++    expect((await anon.fetch("/", { method: "POST" })).status).toBe(404);
++  });
++
++  it("forgives a trailing slash on page addresses, keeping the query, and nothing else", async () => {
++    const anon = new Browser(email());
++    const res = await anon.fetch("/sign-in/?invite=x.y");
++    expect(res.status).toBe(308);
++    expect(res.headers.get("location")).toBe("/sign-in?invite=x.y");
++    expect((await anon.fetch("/oauth/consent/")).headers.get("location")).toBe("/oauth/consent");
++    // Not a page name, a path that is not one of ours, or a POST: still 404.
++    for (const path of ["/nope/", "//evil.example/", "/api/context/", "/sign-in//"]) {
++      const r = await anon.fetch(path);
++      expect(r.status, path).toBe(404);
++    }
++    expect((await anon.fetch("/sign-in/", { form: { email: "a@example.test", password: "x", oauth_query: "" } })).status).toBe(404);
++  });
++
+   it("links sign in and sign up to each other", async () => {
+     const b = new Browser(email());
+     expect(await (await b.fetch("/sign-in")).text()).toContain('href="/sign-up"');
+--- a/test/mcp.test.ts
++++ b/test/mcp.test.ts
+@@ -31,8 +31,11 @@
+   }, 60_000);
+ 
+   it("returns 404 outside the served paths", async () => {
+-    const res = await exports.default.fetch("http://localhost/");
+-    expect(res.status).toBe(404);
++    // "/" is served: it redirects to the account page (test/pages.test.ts).
++    for (const path of ["/nope", "/mcp/", "/index.html"]) {
++      const res = await exports.default.fetch(`http://localhost${path}`);
++      expect(res.status, path).toBe(404);
++    }
+   });
+ 
+   it("refuses ping and tools/list with a 401 challenge", async () => {

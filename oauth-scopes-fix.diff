@@ -1,0 +1,80 @@
+--- a/src/auth/options.ts
++++ b/src/auth/options.ts
+@@ -206,6 +206,13 @@
+         // Only the user-facing flows. No client_credentials: every token acts
+         // for a person in a company.
+         grantTypes: ["authorization_code", "refresh_token"],
++        // The scopes this server supports, advertised as scopes_supported in
++        // its metadata and the only ones a client may request. Exactly the
++        // dynamic-registration defaults below: Better Auth's default list
++        // also advertises profile and email, which registration refuses, and
++        // clients that register with the advertised scopes (MCP SDKs fall
++        // back to them) then failed with invalid_scope.
++        scopes: ["openid", "offline_access"],
+         // Access tokens are JWTs for this resource (when a client sends
+         // `resource`), so the MCP endpoint can verify them with the JWKS.
+         resources: [mcpResource(deps.baseURL)],
+--- a/test/dcr.test.ts
++++ b/test/dcr.test.ts
+@@ -79,6 +79,61 @@
+       expect(m.client_id_metadata_document_supported, path).toBeFalsy();
+     }
+   });
++
++  it("advertises exactly the scopes registration accepts, on every metadata document", async () => {
++    const docs = ["/.well-known/oauth-authorization-server/api/auth", "/.well-known/openid-configuration/api/auth", "/api/auth/.well-known/openid-configuration"];
++    for (const path of docs) {
++      const m = (await (await exports.default.fetch(`${BASE}${path}`, { headers: { host: "localhost" } })).json()) as { scopes_supported?: string[] };
++      expect(m.scopes_supported, path).toEqual(["openid", "offline_access"]);
++      // Every advertised scope, alone and all together, can be registered.
++      const advertised = m.scopes_supported!;
++      for (const scope of [...advertised, advertised.join(" ")]) {
++        const res = await register(goodMetadata({ scope }));
++        expect(res.status, `${path}: ${scope}`).toBe(201);
++        // The client gets what it asked for, and nothing that is not advertised
++        // (Better Auth adds offline_access for clients with the refresh grant).
++        const granted = (((await res.json()) as { scope?: string }).scope ?? "").split(" ");
++        for (const s of scope.split(" ")) expect(granted, `${path}: ${scope}`).toContain(s);
++        for (const s of granted) expect(advertised, `${path}: ${scope}`).toContain(s);
++      }
++    }
++  });
++});
++
++describe("registration as Claude sends it", () => {
++  // Claude's hosted apps register as a public client with this callback and
++  // request the 401's scope plus offline_access (claude.com connector docs).
++  const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
++  const claude = (over: Record<string, unknown> = {}) => ({
++    client_name: "Claude",
++    redirect_uris: [CLAUDE_CALLBACK],
++    grant_types: ["authorization_code", "refresh_token"],
++    response_types: ["code"],
++    token_endpoint_auth_method: "none",
++    scope: "openid offline_access",
++    ...over,
++  });
++
++  it("registers a public client with no secret", async () => {
++    const res = await register(claude());
++    expect(res.status).toBe(201);
++    const c = (await res.json()) as Record<string, unknown>;
++    expect(typeof c.client_id).toBe("string");
++    expect(c.client_secret).toBeUndefined();
++    expect(c.token_endpoint_auth_method).toBe("none");
++    expect(c.redirect_uris).toEqual([CLAUDE_CALLBACK]);
++    expect(c.grant_types).toEqual(["authorization_code", "refresh_token"]);
++    expect(c.response_types).toEqual(["code"]);
++    expect(c.scope).toBe("openid offline_access");
++  });
++
++  it("refuses profile and email, alone or with supported scopes, the same way", async () => {
++    for (const scope of ["profile", "email", "openid profile", "openid email", "openid profile email offline_access"]) {
++      const res = await register(claude({ scope }));
++      expect(res.status, scope).toBe(400);
++      expect(((await res.json()) as { error?: string }).error, scope).toBe("invalid_scope");
++    }
++  });
+ });
+ 
+ describe("registration", () => {

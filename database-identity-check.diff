@@ -1,0 +1,432 @@
+--- a/src/data/tenant-router.ts
++++ b/src/data/tenant-router.ts
+@@ -8,13 +8,20 @@
+ //   a binding missing from the Worker or not shaped like a Hyperdrive
+ //   binding, or a dedicated binding that points at the shared database, is an
+ //   error. Nothing ever falls back to the shared database.
++// - The database itself must agree. Every transaction on a dedicated database
++//   first reads which target that database is (the row the migration runner
++//   records in stockroom_migrations.database_identity; readable by the
++//   Worker since neon/migrations/0007) and stops unless it names the
++//   company's key. Comparing connection strings can't catch a binding
++//   pointed at the wrong Neon branch: every Hyperdrive binding gets its own
++//   generated host, and both branches are called neondb.
+ //
+ // The catalog row is the only input. A host, connection string, binding name
+ // or database key never comes from a request, token, header or tool argument.
+ // Whatever database is chosen, tools still reach it only through withTenant()
+ // (src/data/tenant-db.ts), so the company is set for one transaction there.
+ import { DEDICATED_DATABASES, isDedicatedKey, SHARED_BINDING } from "./database-map";
+-import { pgDatabase, type TransactionalDatabase } from "./tenant-db";
++import { pgDatabase, type TransactionalDatabase, type TxQuery } from "./tenant-db";
+ import type { TenantRecord } from "./tenants";
+ 
+ export type TenantStorage = Readonly<{ kind: "shared"; binding: string }> | Readonly<{ kind: "dedicated"; key: string; binding: string }>;
+@@ -70,6 +77,60 @@
+     throw new TenantRoutingError("This company's database key is not one this Worker knows.");
+   }
+   const dedicated = hyperdriveConnectionString(env, storage.binding);
++  // A cheap first check; it only catches literally equal strings (see the header).
+   if (dedicated === shared) throw new TenantRoutingError(`The database binding ${storage.binding} points at the shared database.`);
+-  return open(dedicated);
++  return verifiedDatabase(open(dedicated), storage.key, storage.binding);
++}
++
++/** The statement that reads which database target a database is (one row, or none). */
++export const DATABASE_IDENTITY_QUERY = "SELECT target FROM stockroom_migrations.database_identity";
++
++// withTenant's read-only mode (src/data/tenant-db.ts) must be the first
++// statement of a transaction, so this one statement, spelled exactly so and
++// only as the first statement, may run before the identity is read. Any
++// other statement, including any other SET TRANSACTION (READ WRITE, an
++// isolation level, a second one), is preceded by the identity check; Postgres
++// then rejects a late SET TRANSACTION itself.
++const READ_ONLY_START = "SET TRANSACTION READ ONLY";
++
++/**
++ * Wraps a dedicated database so that every transaction proves it reached the
++ * right database before doing anything else: every statement except a first
++ * "SET TRANSACTION READ ONLY" is preceded, until the check passes, in the same
++ * transaction and on the same connection, by DATABASE_IDENTITY_QUERY. Unless
++ * that returns exactly one row naming `key`, the transaction stops with
++ * TenantRoutingError: before
++ * withTenant sets the company and before any business data is read or
++ * written. A missing row, another target or an unreadable identity (for
++ * example before migration 0007) all fail closed.
++ */
++function verifiedDatabase(db: TransactionalDatabase, key: string, binding: string): TransactionalDatabase {
++  return {
++    transaction: (fn) =>
++      db.transaction(async (query) => {
++        let verified = false;
++        const verify = async () => {
++          let rows: { target?: unknown }[];
++          try {
++            rows = (await query<{ target?: unknown }>(DATABASE_IDENTITY_QUERY)).rows;
++          } catch (err) {
++            console.error(JSON.stringify({ event: "tenant_routing_failed", binding, reason: "database_identity_unreadable", error: err instanceof Error ? err.name : "unknown" }));
++            throw new TenantRoutingError(`The database behind ${binding} could not be identified.`);
++          }
++          if (rows.length !== 1 || rows[0]!.target !== key) {
++            console.error(JSON.stringify({ event: "tenant_routing_failed", binding, reason: "database_identity_mismatch" }));
++            throw new TenantRoutingError(`The database behind ${binding} is not the ${key} database.`);
++          }
++          verified = true;
++        };
++        let first = true;
++        const checked: TxQuery = async (text, params) => {
++          const readOnlyStart = first && text === READ_ONLY_START && params === undefined;
++          first = false;
++          if (!verified && !readOnlyStart) await verify();
++          return query(text, params);
++        };
++        return fn(checked);
++      }),
++  };
+ }
+--- a/test/node/helpers/pglite-db.ts
++++ b/test/node/helpers/pglite-db.ts
+@@ -95,10 +95,17 @@
+ /** Time limit for the beforeAll hook that starts PGlite once per file. */
+ export const PGLITE_SETUP_TIMEOUT_MS = 60_000;
+ 
+-export async function freshDatabase(options: { seed?: boolean } = {}, planned?: MigrationFile[]): Promise<TestDb> {
++/**
++ * seed: load the demo seed (default true). target: the database identity the
++ * runner records, as `npm run neon:migrate -- --db <key>` does; the
++ * tenant router reads it back before it serves a dedicated database.
++ */
++export type FreshOptions = { seed?: boolean; target?: string };
++
++export async function freshDatabase(options: FreshOptions = {}, planned?: MigrationFile[]): Promise<TestDb> {
+   const db = await emptyDatabase();
+   // The same runner and checks as `npm run neon:migrate`.
+-  await apply(pgliteSession(db), planned ?? (await plannedMigrations()));
++  await apply(pgliteSession(db), planned ?? (await plannedMigrations()), undefined, options.target);
+   if (options.seed !== false) await db.exec(await readFile(join(NEON_DIR, "seed", "demo.sql"), "utf8"));
+   return db;
+ }
+@@ -114,7 +121,7 @@
+  * own limit, the tests' time is only the work they check. The migration
+  * files are read and planned once per pool.
+  */
+-export async function freshPool(count: number, options: { seed?: boolean } = {}): Promise<{ take(): TestDb }> {
++export async function freshPool(count: number, options: FreshOptions = {}): Promise<{ take(): TestDb }> {
+   const planned = await plannedMigrations();
+   const free: TestDb[] = [];
+   for (let i = 0; i < count; i++) free.push(await freshDatabase(options, planned));
+--- a/test/node/tenant-router.test.ts
++++ b/test/node/tenant-router.test.ts
+@@ -4,23 +4,35 @@
+ // companies) and a DEDICATED database for demo-org-b, holding different rows
+ // (order SO-9001). The shared database's demo-org-b rows are a decoy: if
+ // anything ever read them for the enterprise company, the tests would see it.
++// The dedicated database is recorded as enterprise_1 by the runner, as
++// `npm run neon:migrate -- --db enterprise_1` records a real branch; the
++// router reads that record back inside every dedicated transaction.
+ import { beforeAll, describe, expect, it } from "vitest";
+ import { createSalesReader } from "../../src/data/sales";
+ import { DEDICATED_DATABASES, SHARED_BINDING } from "../../src/data/database-map";
+ import { type TransactionalDatabase, withTenant } from "../../src/data/tenant-db";
+ import { createTenantCatalog, type TenantRecord } from "../../src/data/tenants";
+-import { databaseFor, storageFor, type TenantStorage, TenantRoutingError } from "../../src/data/tenant-router";
+-import { asRole, freshDatabase, ORG_A, ORG_B, PGLITE_SETUP_TIMEOUT_MS, type TestDb } from "./helpers/pglite-db";
++import { DATABASE_IDENTITY_QUERY, databaseFor, storageFor, type TenantStorage, TenantRoutingError } from "../../src/data/tenant-router";
++import { asRole, freshDatabase, ORG_A, ORG_B, PGLITE_SETUP_TIMEOUT_MS, plannedMigrations, type TestDb } from "./helpers/pglite-db";
+ 
+ const SHARED_CS = "postgres://stockroom_app:x@shared.hyperdrive.local:5432/stockroom";
+ const DEDICATED_CS = "postgres://stockroom_app:x@enterprise-1.hyperdrive.local:5432/stockroom";
+ 
+ let shared: TestDb;
+ let dedicated: TestDb;
++// Wrong databases for the identity check: recorded as shared, recorded as
++// another enterprise database, and migrated without migration 0007 (so the
++// Worker's role cannot read the record at all).
++let recordedShared: TestDb;
++let recordedOther: TestDb;
++let without0007: TestDb;
+ 
+ beforeAll(async () => {
+   shared = await freshDatabase();
+-  dedicated = await freshDatabase({ seed: false });
++  dedicated = await freshDatabase({ seed: false, target: "enterprise_1" });
++  recordedShared = await freshDatabase({ target: "shared" });
++  recordedOther = await freshDatabase({ seed: false, target: "enterprise_9" });
++  without0007 = await freshDatabase({ seed: false, target: "enterprise_1" }, (await plannedMigrations()).filter((f) => f.version !== "0007"));
+   // demo-org-b's own rows in its dedicated database, written as the owner
+   // with the company set, like any seed.
+   await withTenant(asRole(dedicated, "stockroom_owner"), ORG_B, async (q) => {
+@@ -41,16 +53,25 @@
+ const envWith = (bindings: Record<string, unknown>) => bindings as unknown as Env;
+ const fullEnv = () => envWith({ HYPERDRIVE_SHARED: { connectionString: SHARED_CS }, HYPERDRIVE_ENTERPRISE_1: { connectionString: DEDICATED_CS } });
+ 
+-/** Opens the PGlite database a connection string names, as the Worker's role; records every open. */
+-function opener() {
++/**
++ * Opens the PGlite database a connection string names, as the Worker's role;
++ * records every open and every statement. behindDedicated stands in for a
++ * Hyperdrive binding whose configuration reaches another database than the
++ * one it should: its connection string still differs from the shared one.
++ */
++function opener(behindDedicated: () => TestDb = () => dedicated) {
+   const opened: string[] = [];
++  const statements: string[] = [];
++  const recording = (db: TransactionalDatabase): TransactionalDatabase => ({
++    transaction: (fn) => db.transaction((q) => fn((text, params) => (statements.push(text), q(text, params)))),
++  });
+   const open = (cs: string): TransactionalDatabase => {
+     opened.push(cs);
+-    if (cs === SHARED_CS) return asRole(shared, "stockroom_app");
+-    if (cs === DEDICATED_CS) return asRole(dedicated, "stockroom_app");
++    if (cs === SHARED_CS) return recording(asRole(shared, "stockroom_app"));
++    if (cs === DEDICATED_CS) return recording(asRole(behindDedicated(), "stockroom_app"));
+     throw new Error("unexpected connection string");
+   };
+-  return { open, opened };
++  return { open, opened, statements };
+ }
+ 
+ const rec = (over: Partial<TenantRecord>): TenantRecord => ({ tier: "shared", status: "active", databaseKey: null, ...over });
+@@ -133,12 +154,12 @@
+ });
+ 
+ describe("routing end to end, from the catalog to the sales tools' reader", () => {
+-  async function readerFor(orgId: string) {
++  async function readerFor(orgId: string, behindDedicated?: () => TestDb) {
+     const record = await createTenantCatalog(asRole(shared, "stockroom_app")).lookup(orgId);
+     if (!record) throw new Error("no catalog row");
+-    const o = opener();
++    const o = opener(behindDedicated);
+     const db = databaseFor(storageFor(record), fullEnv(), o.open);
+-    return { reader: createSalesReader(db, orgId), opened: o.opened, db };
++    return { reader: createSalesReader(db, orgId), opened: o.opened, statements: o.statements, db };
+   }
+ 
+   it("serves the shared company from the shared database", async () => {
+@@ -155,6 +176,73 @@
+     expect((await reader.getOrder("SO-9001"))?.customer).toBe("Dedicated Customer (demo)");
+   });
+ 
++  it("checks the dedicated database's identity in every transaction, after SET TRANSACTION and before the company is set", async () => {
++    const { reader, statements } = await readerFor(ORG_B);
++    await reader.listOrders({ limit: 50 });
++    await reader.getOrder("SO-9001");
++    const transactions = statements.join("\n").split(/(?=SET TRANSACTION READ ONLY)/).map((t) => t.split("\n").filter(Boolean));
++    expect(transactions.length).toBeGreaterThanOrEqual(2);
++    for (const t of transactions) {
++      expect(t[0]).toBe("SET TRANSACTION READ ONLY");
++      expect(t[1]).toBe(DATABASE_IDENTITY_QUERY);
++      expect(t[2]).toMatch(/set_config\('app\.tenant_id'/);
++      expect(t.filter((s) => s === DATABASE_IDENTITY_QUERY)).toHaveLength(1);
++    }
++  });
++
++  it("refuses the enterprise company when its binding reaches the shared database, and reads nothing there", async () => {
++    // The live Step C case: a different connection string, the shared database behind it.
++    const { reader, opened, statements } = await readerFor(ORG_B, () => shared);
++    expect(opened).toEqual([DEDICATED_CS]);
++    await expect(reader.listOrders({ limit: 50 })).rejects.toThrow(TenantRoutingError);
++    await expect(reader.getOrder("SO-1001")).rejects.toThrow(TenantRoutingError);
++    // Only the identity check ran: the company was never set, no sales table was touched.
++    expect(statements.filter((s) => s !== "SET TRANSACTION READ ONLY" && s !== DATABASE_IDENTITY_QUERY)).toEqual([]);
++    // The shared company is unaffected.
++    expect((await (await readerFor(ORG_A)).reader.listOrders({ limit: 50 })).length).toBe(4);
++  });
++
++  it("lets only a first, exact SET TRANSACTION READ ONLY run before the identity check", async () => {
++    const storage = storageFor(rec({ tier: "enterprise", databaseKey: "enterprise_1" }));
++    const attempts: string[][] = [
++      ["SET TRANSACTION READ WRITE"],
++      ["SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"],
++      ["SET TRANSACTION READ ONLY, READ WRITE"],
++      ["set transaction read only"],
++      ["  SET TRANSACTION READ ONLY"],
++      ["SET TRANSACTION READ ONLY; SELECT order_number FROM sales.orders"],
++      ["SET SESSION CHARACTERISTICS AS TRANSACTION READ WRITE"],
++      ["SET TRANSACTION READ ONLY", "SET TRANSACTION READ ONLY"],
++    ];
++    for (const attempt of attempts) {
++      // Behind the binding is the shared database: every attempt must reach the
++      // identity check, and stop there, before its own transaction-mode statement.
++      const o = opener(() => shared);
++      const run = databaseFor(storage, fullEnv(), o.open).transaction(async (q) => {
++        for (const text of attempt) await q(text);
++      });
++      await expect(run, JSON.stringify(attempt)).rejects.toThrow(TenantRoutingError);
++      const allowedFirst = attempt[0] === "SET TRANSACTION READ ONLY" ? 1 : 0;
++      expect(o.statements, JSON.stringify(attempt)).toEqual([...attempt.slice(0, allowedFirst), DATABASE_IDENTITY_QUERY]);
++    }
++    // On the right database another transaction mode still waits for the
++    // identity check; Postgres then refuses an isolation level set that late.
++    const o = opener();
++    await expect(databaseFor(storage, fullEnv(), o.open).transaction((q) => q("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"))).rejects.toMatchObject({ code: "25001" });
++    expect(o.statements).toEqual([DATABASE_IDENTITY_QUERY, "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"]);
++    const rw = opener();
++    await databaseFor(storage, fullEnv(), rw.open).transaction((q) => q("SET TRANSACTION READ WRITE"));
++    expect(rw.statements).toEqual([DATABASE_IDENTITY_QUERY, "SET TRANSACTION READ WRITE"]);
++  });
++
++  it("refuses a database recorded as shared, as another enterprise database, or not readable as one", async () => {
++    for (const [name, db] of [["recorded shared", () => recordedShared], ["recorded enterprise_9", () => recordedOther], ["without 0007", () => without0007]] as const) {
++      const { reader, statements } = await readerFor(ORG_B, db);
++      await expect(reader.listOrders({ limit: 50 }), name).rejects.toThrow(TenantRoutingError);
++      expect(statements.filter((s) => s !== "SET TRANSACTION READ ONLY" && s !== DATABASE_IDENTITY_QUERY), name).toEqual([]);
++    }
++  });
++
+   it("keeps withTenant's transaction-local company on the dedicated database", async () => {
+     const app = asRole(dedicated, "stockroom_app");
+     // Another company on the dedicated database sees nothing, even unfiltered.
+--- a/tests/tenancy/isolation.test.ts
++++ b/tests/tenancy/isolation.test.ts
+@@ -47,7 +47,7 @@
+ 
+ beforeAll(async () => {
+   shared = await freshDatabase();
+-  dedicated = await freshDatabase({ seed: false });
++  dedicated = await freshDatabase({ seed: false, target: "enterprise_1" });
+   // Shared database: A's real settings, and a DECOY settings row for B.
+   await withTenant(asRole(shared, "stockroom_owner"), ORG_A, (q) => settingsRow(q, ORG_A, "USD", 1, 100_000));
+   await withTenant(asRole(shared, "stockroom_owner"), ORG_B, (q) => settingsRow(q, ORG_B, "JPY", 4, 999));
+--- a/test/routing.test.ts
++++ b/test/routing.test.ts
+@@ -9,6 +9,7 @@
+ import { env } from "cloudflare:workers";
+ import { afterEach, beforeAll, describe, expect, it } from "vitest";
+ import type { TransactionalDatabase } from "../src/data/tenant-db";
++import { DATABASE_IDENTITY_QUERY } from "../src/data/tenant-router";
+ import { createWorker } from "../src/worker";
+ import { stubCatalog, testTenants } from "./helpers/tenant-catalog-stub";
+ import { BASE, issueTokens } from "./helpers/oauth-flow";
+@@ -18,7 +19,12 @@
+ 
+ type Seen = { cs: string; sql: string };
+ 
+-function recorder() {
++/**
++ * identities: what each database answers to the router's identity query
++ * (stockroom_migrations.database_identity). By default the dedicated
++ * database is recorded as enterprise_1; every other query returns no rows.
++ */
++function recorder(identities: Record<string, { target: string }[]> = { [DEDICATED_CS]: [{ target: "enterprise_1" }] }) {
+   const opened: string[] = [];
+   const queries: Seen[] = [];
+   const open = (cs: string): TransactionalDatabase => {
+@@ -27,6 +33,7 @@
+       async transaction(fn) {
+         return fn(async (text: string) => {
+           queries.push({ cs, sql: text });
++          if (text === DATABASE_IDENTITY_QUERY) return { rows: (identities[cs] ?? []) as never[] };
+           return { rows: [] };
+         });
+       },
+@@ -93,6 +100,29 @@
+     expect(r.queries.every((q) => q.cs === DEDICATED_CS)).toBe(true);
+     // withTenant() still sets the company transaction-locally on the dedicated database.
+     expect(r.queries.some((q) => /set_config\('app\.tenant_id'/.test(q.sql))).toBe(true);
++    // The dedicated database was asked which database it is before the company was set.
++    const sqls = r.queries.map((q) => q.sql);
++    expect(sqls.indexOf(DATABASE_IDENTITY_QUERY)).toBeGreaterThanOrEqual(0);
++    expect(sqls.indexOf(DATABASE_IDENTITY_QUERY)).toBeLessThan(sqls.findIndex((t) => /set_config\('app\.tenant_id'/.test(t)));
++  });
++
++  it("refuses the enterprise company when the database behind its binding is not enterprise_1, with no business query", async () => {
++    // Different connection strings, as with real local Hyperdrive bindings,
++    // but the database behind the dedicated one is recorded as shared,
++    // as another database, or not at all.
++    for (const rows of [[{ target: "shared" }], [{ target: "enterprise_2" }], [], [{ target: "enterprise_1" }, { target: "enterprise_1" }]]) {
++      enterprise();
++      const r = recorder({ [DEDICATED_CS]: rows });
++      const res = await call(r.open, envWith({ HYPERDRIVE_ENTERPRISE_1: hyperdrive(DEDICATED_CS) }), real.access, "list_orders");
++      expect(res.status).toBe(200);
++      const body = await res.text();
++      expect(body, JSON.stringify(rows)).toContain("The sales data for this company could not be read right now");
++      expect(body).toContain('"isError":true');
++      expect(r.opened).toEqual([SHARED_CS, DEDICATED_CS]);
++      // Only the transaction setup and the identity check: no company set, no sales query.
++      expect(r.queries.every((q) => q.cs === DEDICATED_CS)).toBe(true);
++      expect(r.queries.map((q) => q.sql).filter((t) => t !== DATABASE_IDENTITY_QUERY && !/^SET TRANSACTION/.test(t))).toEqual([]);
++    }
+   });
+ 
+   it("fails closed with 503 when the dedicated binding is missing, with no shared fallback", async () => {
+--- a/test/node/neon-migrator.test.ts
++++ b/test/node/neon-migrator.test.ts
+@@ -92,13 +92,23 @@
+     const report = await status(s, files);
+     expect(report.ok).toBe(true);
+     expect(report.migrations.every((m) => m.state === "applied")).toBe(true);
+-    expect(report.migrations.map((m) => m.name)).toEqual(["0001_roles_and_schema.sql", "0002_sales_tables.sql", "0003_row_level_security.sql", "0004_tenants_catalog.sql", "0005_tenant_storage.sql", "0006_tenant_settings.sql"]);
++    expect(report.migrations.map((m) => m.name)).toEqual(["0001_roles_and_schema.sql", "0002_sales_tables.sql", "0003_row_level_security.sql", "0004_tenants_catalog.sql", "0005_tenant_storage.sql", "0006_tenant_settings.sql", "0007_worker_reads_database_identity.sql"]);
+     for (const table of ["customers", "products", "orders", "order_items"]) {
+       expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM sales.${table}`)).rows[0]!.n, table).toBe(0);
+     }
+-    // The Worker's role cannot read the ledger.
+-    const grants = await db.query(`SELECT 1 FROM information_schema.role_table_grants WHERE grantee = 'stockroom_app' AND table_schema = 'stockroom_migrations'`);
+-    expect(grants.rows).toEqual([]);
++    // The Worker's role may read the one-row database identity (0007), so the
++    // tenant router can check which database it reached, and nothing else
++    // here: not the ledger, and no write access.
++    const grants = await db.query<{ table_name: string; privilege_type: string }>(
++      `SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'stockroom_app' AND table_schema = 'stockroom_migrations' ORDER BY table_name, privilege_type`,
++    );
++    expect(grants.rows).toEqual([{ table_name: "database_identity", privilege_type: "SELECT" }]);
++    const app = await db.query<{ ledger: boolean; identity: boolean; create: boolean }>(
++      `SELECT has_table_privilege('stockroom_app', 'stockroom_migrations.applied', 'SELECT') AS ledger,
++              has_table_privilege('stockroom_app', 'stockroom_migrations.database_identity', 'SELECT') AS identity,
++              has_schema_privilege('stockroom_app', 'stockroom_migrations', 'CREATE') AS create`,
++    );
++    expect(app.rows[0]).toEqual({ ledger: false, identity: true, create: false });
+   });
+ });
+ 
+--- a/TENANCY.md
++++ b/TENANCY.md
+@@ -117,6 +117,7 @@
+ - `db_binding` is checked against a fixed allowlist of Hyperdrive binding names declared in the Wrangler config (for example `HYPERDRIVE_SHARED`, `HYPERDRIVE_ENTERPRISE_1`). A name never comes from input and is never built from a string.
+ - `getDb(ctx)` returns a client for the right database; tools only ever call `withTenant(ctx, fn)`. No tool code knows the tier.
+ - **Fail closed.** An unknown tier, a missing binding or a closed company is an error. The router never falls back to the shared database for an enterprise company.
++- **Check which database was reached.** A binding can name the right config and still reach the wrong database: a dedicated Hyperdrive config, or a local connection override, pointing at the shared Neon branch. The connection string cannot show this, because every Hyperdrive binding gets its own generated host, and both branches use the same database name. So the migration runner records, in every database, which target it is (`stockroom_migrations.database_identity`: `shared`, `enterprise_1`, ...), and migration 0007 lets the Worker's role read that one row and nothing else in the ledger schema. Inside every transaction on a dedicated database, after `SET TRANSACTION READ ONLY` and before the company is set or any business table is read, the router reads that row and refuses to go on unless it names the company's database key (`src/data/tenant-router.ts`). A missing row, an unreadable table or another target is a routing error: the tool reports that the sales data could not be read, and nothing else runs. Comparing the dedicated and shared connection strings stays as a cheap first check only.
+ - **Migrations across every database.** An npm script reads the list of tenant databases from local, uncommitted environment values, applies the same numbered migrations in order, records `schema_version` per database, and refuses an edited migration. It runs as the owner role over a direct connection, not through Hyperdrive.
+ 
+ ## 6. Sign-in and a company's life
+@@ -146,7 +147,7 @@
+ 7. A removed member's still-valid token: refused on the next call. A demoted admin calling `update_company_settings`: refused.
+ 8. One pooled connection used 200 times alternating A and B sees nothing between transactions.
+ 9. Role check: no connector role can bypass policies; every business table has forced row-level security.
+-10. The router never sends A to B's dedicated database, and an unknown binding fails closed.
++10. The router never sends A to B's dedicated database, and an unknown binding fails closed. A dedicated binding that reaches the shared database, or any database not recorded as that company's database key, fails closed before any business query.
+ 11. A sealed page cursor from A is refused for B.
+ 12. Every tool called as A returns nothing of B's, and concurrent A and B calls each get their own answers.
+ 
+@@ -181,5 +182,7 @@
+ 
+ ### Not completed (pending)
+ 
+-- **Dedicated enterprise database:** **Pending.** No dedicated database has been created yet, so the enterprise tier and the dedicated routing (section 5) have not been tested live. They are covered only by the offline tests above.
++- **Dedicated enterprise database, development setup:** **Created, live testing in progress.** The development branch `step-07-enterprise-dev` exists as the dedicated enterprise database, with migrations 0001 to 0006 applied, next to the shared development database `step-07-dev`. It is reached only from the Worker running locally under Wrangler, through the local Hyperdrive connection override for `HYPERDRIVE_ENTERPRISE_1`. Live checks of the enterprise routing (section 5) against it are not finished: see the database identity item below.
++- **Production deployment:** **Not started.** Step 07 is local-only and has not been deployed. Everything recorded here, shared and enterprise, ran against the development branches above; production Hyperdrive configs and production databases are outside this step.
++- **Database identity check (migration 0007):** **Pending on Neon.** A live check with `HYPERDRIVE_ENTERPRISE_1` deliberately pointed at the shared branch still served data, because the connection strings differ even when they reach the same database. The router now checks each dedicated database's recorded identity (section 5); the offline tests cover a dedicated binding that reaches the shared database, a database recorded as another target, and one migrated without 0007. Migration 0007 has not been applied to either development branch (`step-07-dev`, `step-07-enterprise-dev`) yet. Until it is applied to the enterprise branch, the Worker's role cannot read the identity there, and enterprise requests fail closed. The live check should be repeated after 0007 is applied to both branches.
+ - **Other live checks from section 7:** **Pending.** A demoted admin calling `update_company_settings` has not been tested live. Nor has confirming which database each company's queries reached.
+--- /dev/null
++++ b/neon/migrations/0007_worker_reads_database_identity.sql
+@@ -0,0 +1,19 @@
++-- 0007: lets the Worker check WHICH database it reached (TENANCY.md section 5).
++--
++-- The migration runner records, in every database it migrates, which target
++-- that database is: one row in stockroom_migrations.database_identity
++-- ('shared', 'enterprise_1', ...; scripts/lib/neon-migrator.ts). The tenant
++-- router reads it at the start of every transaction on a dedicated database
++-- and refuses to go on unless it names the company's database key, so a
++-- dedicated Hyperdrive binding that points at the wrong Neon branch fails
++-- closed. The connection string can't show this: every Hyperdrive binding
++-- has its own generated host, and both branches are called neondb.
++--
++-- The Worker's role (stockroom_app) gets read access to that one-row table
++-- only. The migration ledger itself (stockroom_migrations.applied) stays
++-- hidden from it, and it gets no write access to anything here.
++--
++-- Runs as the role that runs migrations, which owns the ledger schema (it
++-- is created by the runner before any migration is applied). No SET ROLE.
++GRANT USAGE ON SCHEMA stockroom_migrations TO stockroom_app;
++GRANT SELECT ON stockroom_migrations.database_identity TO stockroom_app;
