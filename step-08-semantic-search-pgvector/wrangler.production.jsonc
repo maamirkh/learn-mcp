@@ -1,0 +1,90 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	// A new Worker for this step, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-08",
+	"main": "src/index.ts",
+	// The day this step was created. Node.js compatibility is on by default from
+	// 2026-08-04, so no nodejs_compat flag is needed.
+	"compatibility_date": "2026-12-10",
+	"observability": {
+		"enabled": true
+	},
+	"d1_databases": [
+		{
+			// Auth data only (Better Auth). The production D1 database. Remote
+			// migrations: npx wrangler d1 migrations apply AUTH_DB --remote --config wrangler.production.jsonc
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-08-auth",
+			"database_id": "4a13c808-a3a7-47cb-a411-e70a0b2f6367",
+			"migrations_dir": "migrations"
+		}
+	],
+	"hyperdrive": [
+		{
+			// The shared business database (Neon), reached through Hyperdrive: the
+			// production Neon branch step-08. Its Hyperdrive config (created by hand)
+			// must have query caching OFF, because a cache keys on the
+			// SQL text and never sees the company set for the transaction.
+			// localConnectionString is used by `wrangler dev` and the tests and is
+			// only contacted when a sales tool actually runs. Point it at a local
+			// Postgres with the neon/migrations applied, or override it with the
+			// CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_SHARED
+			// environment variable. It connects as stockroom_app, never an owner.
+			// The password here is a local placeholder, never a real credential.
+			"binding": "HYPERDRIVE_SHARED",
+			"id": "eeaea7f77cd745f0b06a9463e8905bbf",
+			"localConnectionString": "postgres://stockroom_app:local-placeholder-not-a-secret@localhost:5432/stockroom"
+		},
+		{
+			// The dedicated database for database key enterprise_1
+			// (src/data/database-map.ts): the production dedicated database, Neon
+			// branch step-08-enterprise. Same rules as above: query
+			// caching OFF, connects as stockroom_app, never an owner. Locally,
+			// override it with CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE_1.
+			// Its placeholder names a different database from the shared one,
+			// because the router refuses a dedicated binding that reaches the shared
+			// database. The password is a local placeholder, never a real credential.
+			"binding": "HYPERDRIVE_ENTERPRISE_1",
+			"id": "caf069894a9e4c2f855873873f83fb19",
+			"localConnectionString": "postgres://stockroom_app:local-placeholder-not-a-secret@localhost:5432/stockroom_enterprise_1"
+		}
+	],
+	"ai": {
+		// Workers AI, for embeddings (bge-m3, src/ai/embedder.ts). Always runs on
+		// Cloudflare, even under `wrangler dev`, so local runs need `wrangler
+		// login`. Tests never reach it: vitest.config.ts turns remote bindings
+		// off and sets EMBEDDER=test, which uses the offline test embedder.
+		"binding": "AI"
+	},
+	"kv_namespaces": [
+		{
+			// Company settings cache only (src/data/settings.ts), keys built by
+			// tenantKey(): org:<orgId>:settings. Neon holds the settings; this
+			// cache can be emptied at any time. Placeholder ID for local dev and
+			// tests: create the namespace (wrangler kv namespace create
+			// SETTINGS_CACHE) and put its ID here before the first deploy.
+			"binding": "SETTINGS_CACHE",
+			"id": "786f322275b045bcbb8b1764274420a5"
+		}
+	],
+	"ratelimits": [
+		{
+			// Limits open OAuth client registration (POST /api/auth/oauth2/register)
+			// to 10 per client IP per 60 seconds, per Cloudflare location. See
+			// src/auth/rate-limit.ts. "period" may only be 10 or 60 and must match
+			// REGISTRATION_PERIOD_SECONDS there.
+			// namespace_id is a number you choose, as a string, unique within your
+			// Cloudflare account; nothing is created in the dashboard. Workers that
+			// share a namespace_id share counters, so pick one no other Worker uses
+			// (no other Worker in this repository uses 8001).
+			"name": "DCR_RATE_LIMITER",
+			"namespace_id": "8001",
+			"simple": {
+				"limit": 10,
+				"period": 60
+			}
+		}
+	]
+	// BETTER_AUTH_SECRET and BETTER_AUTH_URL come from .dev.vars locally
+	// (see .dev.vars.example) and from `wrangler secret put` when deployed.
+}
