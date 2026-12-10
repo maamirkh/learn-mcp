@@ -1,0 +1,37 @@
+{
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "learn-mcp-step-05",
+	"main": "src/index.ts",
+	// The day this step was created. No nodejs_compat flag: Node.js compatibility
+	// is on by default for compatibility dates from 2026-08-04.
+	// Step 04 was created on 2026-12-01, but the pinned workerd runtime does not
+	// support that date yet, so this uses 2026-11-28, the date steps 01 to 03 use.
+	"compatibility_date": "2026-11-28",
+	// Serve the Worker at https://learn-mcp-step-04.<subdomain>.workers.dev, the
+	// URL Claude and ChatGPT connect to. Set explicitly rather than by default.
+	"workers_dev": true,
+	// No preview URLs: each preview version would be another public copy of the
+	// server using the same secret and databases, which we don't need.
+	"preview_urls": false,
+	// Better Auth's public address. Not a secret. Change "step01" to your own
+	// workers.dev subdomain. Local dev overrides it from .dev.vars, and the
+	// signing secret BETTER_AUTH_SECRET is set with `wrangler secret put`.
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-05.step01.workers.dev"
+	},
+	// Cloudflare D1 holds the auth data only (users, sessions, OAuth clients,
+	// companies and memberships), created with
+	// `npx wrangler d1 create learn-mcp-step-05-auth`. Business data never goes
+	// here. The schema lives in migrations/ and is applied with
+	// `npx wrangler d1 migrations apply learn-mcp-step-05-auth` (--local for dev,
+	// --remote before deploy). The id isn't a secret.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "learn-mcp-step-05-auth",
+			"database_id": "89c08e27-29f2-4bb7-afb4-506a2446c661",
+			"migrations_dir": "migrations"
+		}
+	]
+}
