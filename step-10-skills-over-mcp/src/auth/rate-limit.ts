@@ -1,11 +1,11 @@
 // Rate limit for open Dynamic Client Registration (POST /api/auth/oauth2/register).
 //
 // Uses Cloudflare's Workers Rate Limiting binding (DCR_RATE_LIMITER in
-// wrangler.jsonc), not a counter in memory: Workers run in many isolates and
+// cloudflare.config.ts), not a counter in memory: Workers run in many isolates and
 // many locations, and an in-memory count would reset whenever a request
 // landed somewhere new.
 //
-// Threshold (set in wrangler.jsonc, "simple": { "limit": 10, "period": 60 }):
+// Threshold (set in cloudflare.config.ts, simple: { limit: 10, period: 60 }):
 // 10 registrations per client IP per 60 seconds, per Cloudflare location.
 // A real MCP client registers once when it first connects, so 10 a minute
 // leaves room for several people behind one office or home IP address.
@@ -19,7 +19,7 @@
 //   full period: a client that waits that long is past the current window.
 import { APIError } from "better-auth/api";
 
-/** Must equal "period" in wrangler.jsonc. */
+/** Must equal "period" in cloudflare.config.ts. */
 export const REGISTRATION_PERIOD_SECONDS = 60;
 
 /** Requests are counted under this key prefix, so the namespace can be shared later. */

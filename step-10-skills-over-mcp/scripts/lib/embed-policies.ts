@@ -135,8 +135,8 @@ export const WORKERS_AI_ENV_FILE = ".env.workers-ai";
 /**
  * The account ID and API token for Workers AI's REST API, from environment
  * variables or the git-ignored .env.workers-ai file. The token is named
- * WORKERS_AI_API_TOKEN, not CLOUDFLARE_API_TOKEN, because Wrangler would pick
- * up a CLOUDFLARE_API_TOKEN for deploys too. Never printed.
+ * WORKERS_AI_API_TOKEN, not CLOUDFLARE_API_TOKEN, because the Cloudflare CLI
+ * (cf) would use a CLOUDFLARE_API_TOKEN for its own commands too. Never printed.
  */
 export async function readWorkersAiEnv(stepDir: string): Promise<{ accountId: string; token: string }> {
   const values: Record<string, string> = {};

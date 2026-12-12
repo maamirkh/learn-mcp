@@ -1,6 +1,6 @@
 // Test projects (the "eval" project is described below):
 // - "worker": runs inside the Workers runtime (workerd) with this step's
-//   Wrangler config, so it exercises the same code `wrangler dev` serves.
+//   cloudflare.config.ts, so it exercises the same code `cf dev` serves.
 //   Each run gets a fresh local D1 with the migrations in migrations/ applied.
 // - "node": plain Node checks about the source itself, such as which names the
 //   Worker's entry module exports.
@@ -18,7 +18,8 @@ export default defineConfig({
       {
         plugins: [
           cloudflareTest({
-            wrangler: { configPath: "./wrangler.jsonc" },
+            // Reads cloudflare.config.ts, the same file `cf dev` and `cf deploy` use.
+            config: true,
             // No remote bindings (Workers AI): tests need no network and no
             // Cloudflare login, in CI or on your machine.
             remoteBindings: false,

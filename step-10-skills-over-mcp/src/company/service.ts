@@ -26,6 +26,7 @@ import type { Auth } from "../auth/auth";
 import type { McpTenantContext } from "../auth/mcp-auth";
 import { currentRole, hasOwnerRole, listMemberships, type Role } from "../auth/membership";
 import { type SettingsPatch, type SettingsStore, type CompanySettings } from "../data/settings";
+import type { CompanyPlaybook, PlaybookPatch, PlaybookStore } from "../data/playbook";
 import { invitationPath, signInvitation } from "../auth/invite-link";
 import { checkConfirmation, issueConfirmation } from "./confirm";
 
@@ -54,6 +55,10 @@ export interface CompanyService {
   listMyCompanies(): Promise<{ companyId: string; name: string; role: string; current: boolean }[]>;
   getSettings(): Promise<CompanySettings | null>;
   updateSettings(patch: SettingsPatch): Promise<CompanySettings>;
+  /** The company's sales playbook (Step 10), or null when it has none. Any member can read it. */
+  getPlaybook(): Promise<CompanyPlaybook | null>;
+  /** Owners and admins only, re-checked in D1 now. */
+  updatePlaybook(patch: PlaybookPatch): Promise<CompanyPlaybook>;
   inviteMember(input: { email: string; role: InvitableRole; confirmation?: string }): Promise<
     Pending | { status: "invited"; email: string; role: string; expiresAt: string; acceptUrl: string }
   >;
@@ -65,6 +70,8 @@ export type CompanyServiceDeps = {
   db: D1Database;
   auth: Auth;
   settings: SettingsStore;
+  /** The company's playbook store (Step 10). Without one, the company has no playbook and it can't be changed. */
+  playbook?: PlaybookStore;
   secret: string;
   baseURL: string;
 };
@@ -123,7 +130,7 @@ export async function actingSession<T>(auth: Auth, userId: string, fn: (headers:
 const normalEmail = (email: string) => email.trim().toLowerCase();
 
 export function createCompanyService(deps: CompanyServiceDeps): CompanyService {
-  const { ctx, db, auth, settings, secret, baseURL } = deps;
+  const { ctx, db, auth, settings, playbook, secret, baseURL } = deps;
 
   /** The caller's role, read from D1 now. Refuses members and anyone no longer in the company. */
   async function requireManager(action: string): Promise<Role> {
@@ -182,6 +189,14 @@ export function createCompanyService(deps: CompanyServiceDeps): CompanyService {
     async updateSettings(patch) {
       await requireManager("change company settings");
       return settings.update(patch, ctx.userId);
+    },
+
+    getPlaybook: async () => (playbook ? playbook.get() : null),
+
+    async updatePlaybook(patch) {
+      await requireManager("change the company playbook");
+      if (!playbook) throw new CompanyError("unavailable", "The company playbook can't be changed right now. Try again shortly.");
+      return playbook.update(patch, ctx.userId);
     },
 
     async inviteMember({ email, role, confirmation }) {

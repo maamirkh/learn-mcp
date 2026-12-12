@@ -7,13 +7,16 @@
 //
 // Company A: owner, admin and member (the admin and member join through
 // invite_member and the invitation page). Company B: a separate owner.
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { TransactionalDatabase } from "../src/data/tenant-db";
 import { type CompanySettings, type SettingsStore, SettingsNotSetUpError } from "../src/data/settings";
 import { createWorker } from "../src/worker";
-import { SALES_WRITE_TOOLS } from "../src/mcp/server";
+import type { CompanyPlaybook, PlaybookPatch, PlaybookStore } from "../src/data/playbook";
+import type { SalesReader } from "../src/data/sales";
+import { createServer, type McpRequestServices, SALES_WRITE_TOOLS } from "../src/mcp/server";
 import { createAuth } from "../src/auth/auth";
 import { ACTING_SESSION_TTL_MS, ACTING_SESSION_USER_AGENT, actingSession, CompanyError, createCompanyService } from "../src/company/service";
 import { stubCatalog } from "./helpers/tenant-catalog-stub";
@@ -255,8 +258,8 @@ describe("company settings", () => {
 });
 
 describe("company-changing tools by role", () => {
-  const manage = ["invite_member", "remove_member", "update_company_settings"];
-  it("lists update_company_settings, invite_member and remove_member to the owner and the admin, and not to the member", async () => {
+  const manage = ["invite_member", "remove_member", "update_company_playbook", "update_company_settings"];
+  it("lists the tools that change the company to the owner and the admin, and not to the member", async () => {
     for (const person of [ownerA, adminA]) expect(await listedTools(person.access), person.email).toEqual(expect.arrayContaining(manage));
     const memberTools = await listedTools(memberA.access);
     for (const name of manage) expect(memberTools).not.toContain(name);
@@ -607,6 +610,55 @@ describe("a demoted admin", () => {
       await expect(attempt()).rejects.toSatisfy((e) => e instanceof CompanyError && e.code === "forbidden");
     }
     expect(settingsByOrg.get(orgA)?.fiscalYearStartMonth).not.toBe(9);
+  });
+
+  it("can't change the company playbook when the demotion lands after the request's context was built", async () => {
+    const demoted = await join(ownerA, `playbook-${crypto.randomUUID().slice(0, 8)}@example.test`, "admin");
+    const writes: { patch: PlaybookPatch; userId: string }[] = [];
+    const playbook: PlaybookStore = {
+      get: async () => null,
+      async update(patch, userId): Promise<CompanyPlaybook> {
+        writes.push({ patch, userId });
+        return { monthlyRevenueTargetCents: null, productTerms: [], signOffSteps: [], version: 1, updatedAt: "2026-12-12T00:00:00.000Z", ...patch };
+      },
+    };
+    // The context as it was built at the start of the request: role admin. The
+    // tool is therefore listed, and only the service's own D1 check can refuse.
+    const tenant = Object.freeze({ userId: demoted.userId, orgId: orgA, role: "admin" as const, tier: "shared" as const, clientId, requestId: crypto.randomUUID() });
+    const company = createCompanyService({
+      ctx: tenant,
+      db: env.AUTH_DB,
+      auth: createAuth(env),
+      secret: env.BETTER_AUTH_SECRET,
+      baseURL: env.BETTER_AUTH_URL,
+      settings: memorySettings({ orgId: orgA, cacheKey: `org:${orgA}:settings` }),
+      playbook,
+    });
+    const sales = new Proxy({} as SalesReader, { get: () => () => Promise.reject(new Error("no sales reads here")) });
+    const services: McpRequestServices = { tenant, sales, company };
+    const handler = createMcpHandler(createServer);
+    const update = async (target: string) => {
+      const res = await handler.fetch(
+        new Request(`${BASE}/mcp`, {
+          method: "POST",
+          headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "update_company_playbook", arguments: { monthly_revenue_target: target } } }),
+        }),
+        { authInfo: { token: "verified-elsewhere", clientId, scopes: ["openid"], extra: { ...services } } },
+      );
+      const raw = await res.text();
+      const json = res.headers.get("content-type")?.includes("text/event-stream") ? raw.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("") : raw;
+      return (JSON.parse(json) as { result?: ToolResult }).result;
+    };
+    // While still an admin in D1, the same call is saved: the recorder works.
+    expect((await update("100"))?.isError).toBeFalsy();
+    expect(writes).toEqual([{ patch: { monthlyRevenueTargetCents: 10_000 }, userId: demoted.userId }]);
+
+    await env.AUTH_DB.prepare('update "member" set "role" = ? where "userId" = ? and "organizationId" = ?').bind("member", demoted.userId, orgA).run();
+    const result = await update("200");
+    expect(result?.isError).toBe(true);
+    expect(result?.structuredContent?.error).toBe("forbidden");
+    expect(writes).toHaveLength(1);
   });
 });
 

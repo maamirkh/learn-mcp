@@ -6,7 +6,7 @@
 // (neon/migrations/0005). It is never a host, a connection string or a
 // binding name, and it is only ever looked up in this map: a key that is not
 // listed here routes nowhere. Adding a dedicated database means adding one
-// line here, its Hyperdrive binding in wrangler.jsonc, and its owner
+// line here, its Hyperdrive binding in cloudflare.config.ts, and its owner
 // connection string for migrations (see neon/owner.env.example).
 //
 // Erasable TypeScript only, so Node runs this file directly.

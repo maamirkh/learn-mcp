@@ -92,7 +92,7 @@ describe("apply and status", () => {
     const report = await status(s, files);
     expect(report.ok).toBe(true);
     expect(report.migrations.every((m) => m.state === "applied")).toBe(true);
-    expect(report.migrations.map((m) => m.name)).toEqual(["0001_roles_and_schema.sql", "0002_sales_tables.sql", "0003_row_level_security.sql", "0004_tenants_catalog.sql", "0005_tenant_storage.sql", "0006_tenant_settings.sql", "0007_worker_reads_database_identity.sql", "0008_worker_creates_sales_records.sql", "0009_worker_registers_shared_tenants.sql", "0010_semantic_search.sql", "0011_vector_indexes.sql"]);
+    expect(report.migrations.map((m) => m.name)).toEqual(["0001_roles_and_schema.sql", "0002_sales_tables.sql", "0003_row_level_security.sql", "0004_tenants_catalog.sql", "0005_tenant_storage.sql", "0006_tenant_settings.sql", "0007_worker_reads_database_identity.sql", "0008_worker_creates_sales_records.sql", "0009_worker_registers_shared_tenants.sql", "0010_semantic_search.sql", "0011_vector_indexes.sql", "0012_company_playbook.sql"]);
     for (const table of ["customers", "products", "orders", "order_items"]) {
       expect((await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM sales.${table}`)).rows[0]!.n, table).toBe(0);
     }

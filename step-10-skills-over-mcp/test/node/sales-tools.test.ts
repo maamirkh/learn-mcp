@@ -174,10 +174,11 @@ describe("company only from the verified context", () => {
       "ping",
       "remove_member",
       "sales_summary",
+      "update_company_playbook",
       "update_company_settings",
     ]);
-    // The company tools that change something (README Prompt 5); every other tool only reads.
-    const writes = ["update_company_settings", "invite_member", "remove_member"];
+    // The company tools that change something (README Prompt 5, and Step 10's playbook); every other tool only reads.
+    const writes = ["update_company_settings", "invite_member", "remove_member", "update_company_playbook"];
     for (const t of tools) {
       for (const key of Object.keys(t.inputSchema.properties ?? {})) expect(key, t.name).not.toMatch(/org|tenant|company|user/i);
       if (t.name !== "ping") expect(t.inputSchema.additionalProperties, t.name).toBe(false);

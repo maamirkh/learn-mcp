@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "es2024",
     "lib": ["es2024"],
-    "module": "es2022",
+    "module": "esnext",
     "moduleResolution": "bundler",
     "strict": true,
     "noEmit": true,
@@ -13,6 +13,6 @@
     "noUncheckedIndexedAccess": true,
     "types": ["node", "@cloudflare/vitest-plugin/types"]
   },
-  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "tests/**/*.ts", "evals/**/*.ts", "worker-configuration.d.ts", "vitest.config.ts"],
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "test/**/*.ts", "tests/**/*.ts", "evals/**/*.ts", ".cloudflare/types", "cloudflare.config.ts", "vite.config.ts", "vitest.config.ts"],
   "exclude": ["widgets", "widget-host", "node_modules", "dist"]
 }

@@ -135,11 +135,19 @@ describe("tenant_settings row-level security, as the Worker's role", () => {
       "SELECT privilege_type FROM information_schema.role_table_grants WHERE grantee = 'stockroom_app' AND table_schema = 'stockroom' AND table_name = 'tenant_settings' ORDER BY privilege_type",
     );
     expect(grants.rows.map((r) => r.privilege_type)).toEqual(["INSERT", "SELECT", "UPDATE"]);
-    // Still read-only everywhere else.
+    // Read-only everywhere else, except the company playbook (Step 10, 0012),
+    // which may be inserted and updated, never deleted, under its own forced RLS.
     const elsewhere = await db.query<{ table_name: string; privilege_type: string }>(
-      "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'stockroom_app' AND privilege_type <> 'SELECT' AND table_name <> 'tenant_settings'",
+      "SELECT table_name, privilege_type FROM information_schema.role_table_grants WHERE grantee = 'stockroom_app' AND privilege_type <> 'SELECT' AND table_name <> 'tenant_settings' ORDER BY table_name, privilege_type",
     );
-    expect(elsewhere.rows).toEqual([]);
+    expect(elsewhere.rows).toEqual([
+      { table_name: "company_playbook", privilege_type: "INSERT" },
+      { table_name: "company_playbook", privilege_type: "UPDATE" },
+    ]);
+    const playbookRls = await db.query<{ relrowsecurity: boolean; relforcerowsecurity: boolean }>(
+      "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'stockroom.company_playbook'::regclass",
+    );
+    expect(playbookRls.rows[0]).toEqual({ relrowsecurity: true, relforcerowsecurity: true });
   });
 
   it("works the same on a dedicated database, which keeps its own settings", async () => {

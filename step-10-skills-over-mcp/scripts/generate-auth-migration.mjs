@@ -4,8 +4,8 @@
 // migrate it directly. Instead this script builds an in-memory SQLite database
 // (D1 is SQLite), applies every migration already in migrations/, asks Better
 // Auth what is still missing for the current plugins, and saves only that SQL
-// as the next numbered Wrangler migration. It is reviewed and committed like
-// any other file and applied with `wrangler d1 migrations apply`.
+// as the next numbered D1 migration. It is reviewed and committed like
+// any other file and applied with `cf d1 migrations apply`.
 //
 // Usage: npm run auth:generate -- <file name>   (for example 0001_better_auth.sql)
 // Refuses to overwrite an existing migration: add a new numbered file instead.

@@ -3,7 +3,7 @@
 // Two layers:
 // - Unit tests with a fake limiter: exact and clock-free, for the key choice
 //   (CF-Connecting-IP only) and the 429 / Retry-After / 503 responses.
-// - Worker tests with the real DCR_RATE_LIMITER binding from wrangler.jsonc
+// - Worker tests with the real DCR_RATE_LIMITER binding from cloudflare.config.ts
 //   (10 per 60 seconds), as simulated locally by Miniflare. Its windows are
 //   aligned to the wall clock, so the test first waits out the last seconds of
 //   a window if needed; after that, every request lands in one window.
@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { enforceRegistrationLimit, REGISTRATION_PERIOD_SECONDS, registrationKey } from "../src/auth/rate-limit";
 import { BASE, newBrowser, REDIRECT_URI } from "./helpers/oauth-flow";
 
-const LIMIT = 10; // wrangler.jsonc: ratelimits[DCR_RATE_LIMITER].simple.limit
+const LIMIT = 10; // cloudflare.config.ts: DCR_RATE_LIMITER simple.limit
 
 /** A limiter that allows `limit` calls per key, then refuses. */
 function fakeLimiter(limit: number) {

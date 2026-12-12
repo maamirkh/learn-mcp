@@ -1,2 +1,6 @@
 # Written by npm run build:widgets (scripts/build-widgets.mjs); never edit or commit it.
 src/mcp/widgets/bundles.generated.ts
+# Written by npm run build:skills (scripts/build-skills.mjs) from skills/; never edit or commit it.
+src/skills/skills.generated.ts
+# Hyperdrive requests with a database password, whatever the file is called
+hyperdrive*.json

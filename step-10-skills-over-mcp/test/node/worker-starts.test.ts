@@ -1,64 +1,78 @@
-// Runs in Node. Builds the Worker the way `wrangler dev` and deploys do (one
-// esbuild bundle) and starts it in a real local workerd, then checks it
-// answers. The Workers Vitest project loads modules one by one, so a bundle
-// that fails at startup (for example a module-order bug in a dependency) can
-// pass every other test; this catches it. Nothing is deployed.
-import { resolve } from "node:path";
-import { unstable_startWorker } from "wrangler";
+// Runs in Node. Makes the same bundle `cf deploy` uploads (with `cf build`,
+// which runs Vite and vite.config.ts), starts that built Worker in a real
+// local workerd, then checks it answers. The Workers Vitest project loads
+// modules one by one, so a bundle that fails at startup (for example a
+// module-order bug in a dependency) can pass every other test; this catches
+// it. Nothing is deployed.
+//
+// The built Worker is started with Vite's preview and Cloudflare's plugin,
+// which read the build output in .cloudflare/output.
+import { cloudflare } from "@cloudflare/vite-plugin";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import { preview, type PreviewServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-type Worker = Awaited<ReturnType<typeof unstable_startWorker>>;
-let worker: Worker | undefined;
+const STEP_DIR = join(import.meta.dirname, "..", "..");
+let server: PreviewServer | undefined;
+let envDir: string | undefined;
+let origin: string;
 
-describe("bundled worker", () => {
-  // `worker.ready` resolves before the Worker can answer: Wrangler bundles
-  // with esbuild and then starts workerd in the background, and the first
-  // fetch waits for both. Measured in the Linux test container (3 runs):
-  //   ready              0.17 to 0.23 s
-  //   bundle done        0.43 to 0.71 s
-  //   workerd started    1.06 to 1.47 s   (first request is answered ~0.04 s later)
-  //   the /mcp request   0.04 to 0.06 s
-  // On Windows, starting workerd (and the virus scan of a new bundle and
-  // binary) is much slower, and that whole startup used to land inside the
-  // test's 5-second limit. So setup waits here, under the hook's own limit,
-  // until the bundled Worker has answered once; the test below then times
-  // only the MCP call it checks.
+/** Runs `cf build` as a person would: without Vitest's own NODE_ENV=test, which Vite would build into the bundle. */
+async function cfBuild(): Promise<void> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "NODE_ENV" && !k.startsWith("VITE")));
+  // Through Node, not npx: on Windows npx is a .cmd file, which needs a shell.
+  await promisify(execFile)(process.execPath, [join(STEP_DIR, "node_modules", "cf", "bin", "cf"), "build"], { cwd: STEP_DIR, env }).catch(
+    (e: { stdout?: string; stderr?: string }) => {
+      throw new Error(`cf build failed:\n${e.stdout ?? ""}\n${e.stderr ?? ""}`);
+    },
+  );
+}
+
+describe("built worker", () => {
+  // Building and starting workerd are slow on Windows, so both happen here,
+  // under the hook's own limit, and setup waits until the Worker has answered
+  // once. The test below then times only the MCP call it checks.
   beforeAll(async () => {
-    worker = await unstable_startWorker({
-      config: resolve(import.meta.dirname, "../../wrangler.jsonc"),
-      // Test-only placeholder values; no .dev.vars is read.
-      envFiles: [],
-      bindings: {
-        BETTER_AUTH_SECRET: { type: "plain_text", value: "test-only-secret-not-for-any-deployed-worker" },
-        BETTER_AUTH_URL: { type: "plain_text", value: "http://localhost" },
-      },
-      // remote: false starts no remote proxy session, so the Workers AI
-      // binding (always remote) is simply absent: no network, no login.
-      dev: { remote: false, server: { port: 0 }, inspector: false, watch: false, logLevel: "error" },
+    await cfBuild();
+    // Test-only placeholder values, in a folder of their own, so the preview
+    // never reads this step's .dev.vars.
+    envDir = await mkdtemp(join(tmpdir(), "learn-mcp-step-10-"));
+    await writeFile(join(envDir, ".dev.vars"), "BETTER_AUTH_SECRET=test-only-secret-not-for-any-deployed-worker\nBETTER_AUTH_URL=http://localhost\n");
+    server = await preview({
+      root: STEP_DIR,
+      configFile: false,
+      envDir,
+      logLevel: "error",
+      // remoteBindings: false leaves out the Workers AI binding (always
+      // remote): no network, no login. persistState: false keeps the local
+      // D1 and KV in memory.
+      plugins: [cloudflare({ remoteBindings: false, persistState: false, inspectorPort: false })],
+      preview: { port: 0, host: "127.0.0.1" },
     });
-    await worker.ready;
-    // If bundling or startup fails, Wrangler reports it as an event and the
-    // first fetch would wait forever; fail at once with the reason instead.
-    const started = worker;
-    const failed = new Promise<never>((_, reject) => {
-      for (const event of ["error", "buildFailed", "runtimeError"]) {
-        started.raw.once(event, (e: unknown) => reject(new Error(`The bundled Worker did not start (${event}): ${e instanceof Error ? e.message : JSON.stringify(e)}`)));
-      }
-    });
-    failed.catch(() => {});
-    // Waits for bundling and workerd startup. A public, read-only route that
-    // touches no database, so only startup is being waited for.
-    const warm = await Promise.race([started.fetch("http://localhost/.well-known/oauth-protected-resource/mcp"), failed]);
-    expect(warm.status).toBe(200);
-    await warm.body?.cancel();
-  }, 120_000);
+    origin = `http://127.0.0.1:${(server.httpServer.address() as AddressInfo).port}`;
+    // A public, read-only route that touches no database, so only startup is
+    // being waited for. The time limit turns a Worker that never starts into
+    // a failure here.
+    const warm = await fetch(`${origin}/.well-known/oauth-protected-resource/mcp`, { signal: AbortSignal.timeout(60_000) });
+    expect(warm.status, await warm.text()).toBe(200);
+  }, 180_000);
 
   afterAll(async () => {
-    await worker?.dispose();
+    // Closing can fail when the Worker never started; remove the folder anyway.
+    try {
+      await server?.close();
+    } finally {
+      if (envDir) await rm(envDir, { recursive: true, force: true });
+    }
   });
 
   it("starts and challenges an unauthenticated MCP call", async () => {
-    const res = await worker!.fetch("http://localhost/mcp", {
+    const res = await fetch(`${origin}/mcp`, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ping", arguments: {} } }),

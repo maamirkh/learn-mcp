@@ -29,6 +29,9 @@ import { POLICY_ADMIN_ROLES, type PolicyAdmin, PolicyAdminError } from "../data/
 import { MAX_DOCUMENT_CHARS, MAX_TITLE_CHARS, SLUG_SHAPE } from "../ai/passages";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { orderFormToolMeta, ordersTableToolMeta, registerWidgetResources, salesChartToolMeta } from "./widgets/resources";
+import { type SkillBundle, sharedSkills, skillsExtensionFor } from "../skills/catalog";
+import { playbookSkill } from "../skills/playbook";
+import { MAX_PRODUCT_TERMS, MAX_SIGN_OFF_STEPS, MAX_TARGET_CENTS, PLAYBOOK_ITEM_MAX, PLAYBOOK_ITEM_SHAPE, type CompanyPlaybook } from "../data/playbook";
 
 const SERVER_NAME = "learn-mcp-step-10";
 const SERVER_VERSION = "0.1.0";
@@ -62,6 +65,9 @@ const fail = (t: string) => ({ content: text(t), isError: true });
 const NO_CONTEXT = "This request is not signed in to a company. Reconnect and choose a company.";
 const DB_DOWN = "The sales data for this company could not be read right now. Try again shortly.";
 
+/** Said by each tool whose structured result has ...Cents fields, so a client that loads no skill still reads them right. */
+const UNITS = "Amounts are in the company's currency; fields ending in Cents are hundredths of it. ";
+
 /** Minor units (cents) as a plain decimal. The currency comes with company settings later. */
 const money = (cents: number) => (cents / 100).toFixed(2);
 
@@ -81,6 +87,13 @@ export function createServer(ctx?: McpRequestContext): McpServer {
 
   // Step 09: the MCP Apps widgets (ui:// resources). Static HTML with no data.
   registerWidgetResources(server);
+
+  // Step 10: Skills over MCP. The shared skills (skills/, packed by
+  // scripts/build-skills.mjs) are the same for every caller and hold no
+  // company's data. The company-playbook skill is built from the caller's own
+  // company's playbook, through this request's verified context. Every
+  // skills answer is cached as private.
+  skillsExtensionFor(async () => [...sharedSkills(), ...(await companySkills(svc))]).attach(server);
 
   server.registerTool(
     "ping",
@@ -107,7 +120,9 @@ export function createServer(ctx?: McpRequestContext): McpServer {
       description:
         "See individual sales orders of the company this connection is signed in to: which orders there are, their status and customers, newest first, optionally only one status. " +
         "Returns order number, date, customer, status, line count and total, shown as an orders table the user can load more of. " +
-        "The result also includes a text summary, so it works without a screen. For one order's line items, use get_order; for totals, use sales_summary. Read-only.",
+        "The result also includes a text summary, so it works without a screen. It can't filter by date. " +
+        UNITS +
+        "For one order's line items, use get_order; for totals, use sales_summary. Read-only.",
       inputSchema: z.strictObject({
         status: z.enum(ORDER_STATUSES).optional().describe("Only orders with this status."),
         limit: z.number().int().min(1).max(50).default(20).describe("How many orders to return, 1 to 50. Default 20."),
@@ -132,7 +147,9 @@ export function createServer(ctx?: McpRequestContext): McpServer {
     {
       title: "Get order",
       description:
-        "Get one sales order of the company this connection is signed in to, by its order number (for example SO-1001), with its line items and total. Read-only.",
+        "Get one sales order of the company this connection is signed in to, by its order number (for example SO-1001), with its line items and total. " +
+        UNITS +
+        "Read-only.",
       inputSchema: z.strictObject({
         order_number: z
           .string()
@@ -168,9 +185,11 @@ export function createServer(ctx?: McpRequestContext): McpServer {
     {
       title: "Sales summary",
       description:
-        "Show how sales are doing for the company this connection is signed in to, optionally between two dates (inclusive, UTC): number of orders, revenue (cancelled orders excluded), orders by status and the top three products by revenue. " +
+        "Show how sales are doing for the company this connection is signed in to, optionally between two dates (inclusive, UTC): number of orders and revenue (both leave out cancelled orders), cancelled orders, orders by status and the top three products by revenue. " +
         "Shown as a sales chart where the user can change the dates. " +
-        "The result also includes a text summary, so it works without a screen. For individual orders, use list_orders. Read-only.",
+        "The result also includes a text summary, so it works without a screen. " +
+        UNITS +
+        "For individual orders, use list_orders. Read-only.",
       inputSchema: z
         .strictObject({
           from: isoDate.optional().describe("First day to include, YYYY-MM-DD."),
@@ -272,7 +291,9 @@ export function createServer(ctx?: McpRequestContext): McpServer {
     {
       title: "Get company settings",
       description:
-        "Get the settings of the company this connection is signed in to: currency, the month its fiscal year starts (1 = January) and its sales threshold. Any member can read them. Read-only.",
+        "Get the settings of the company this connection is signed in to: currency, the month its fiscal year starts (1 = January) and its sales threshold. " +
+        UNITS +
+        "Any member can read them. Read-only.",
       inputSchema: z.strictObject({}),
       annotations: READ_ONLY,
     },
@@ -303,6 +324,10 @@ export function createServer(ctx?: McpRequestContext): McpServer {
   // role change that lands during the request.
   if (svc?.salesWriter && SALES_WRITER_ROLES.includes(svc.tenant.role)) registerSalesWriteTools(server, svc, svc.salesWriter);
   if (!svc || !MANAGER_ROLES.includes(svc.tenant.role)) return server;
+
+  // Step 10: listed to owners and admins only, like the other company tools;
+  // CompanyService re-checks the current role in D1 on every call.
+  registerPlaybookTool(server, svc);
 
   server.registerTool(
     "update_company_settings",
@@ -408,6 +433,94 @@ export function createServer(ctx?: McpRequestContext): McpServer {
   return server;
 }
 
+// ---- Per-company skills (Step 10) -----------------------------------------
+
+/**
+ * The caller's company's own skills: its company-playbook, when it has one.
+ * The company is only ever svc.company's, which is bound to the verified
+ * token. If the playbook can't be read, the shared skills are still served
+ * and the playbook is left out: never another company's, never a guess.
+ */
+async function companySkills(svc: McpRequestServices | null): Promise<SkillBundle[]> {
+  if (!svc) return [];
+  try {
+    const playbook = await svc.company.getPlaybook();
+    if (!playbook) return [];
+    const settings = await svc.company.getSettings().catch(() => null);
+    return [playbookSkill(playbook, settings?.currency ?? null)];
+  } catch (err) {
+    logFailure(svc, "skills/company-playbook", err);
+    return [];
+  }
+}
+
+function describePlaybook(p: CompanyPlaybook): string {
+  const target = p.monthlyRevenueTargetCents === null ? "no monthly revenue target" : `a monthly revenue target of ${money(p.monthlyRevenueTargetCents)}`;
+  return `Company playbook version ${p.version}: ${target}, ${p.productTerms.length} product term(s), ${p.signOffSteps.length} sign-off step(s).`;
+}
+
+const playbookItem = z
+  .string()
+  .trim()
+  .min(1, "An entry can't be empty.")
+  .max(PLAYBOOK_ITEM_MAX, `Each entry can be at most ${PLAYBOOK_ITEM_MAX} characters.`)
+  .regex(PLAYBOOK_ITEM_SHAPE, "Each entry is one line of plain text, with no backticks.");
+
+function registerPlaybookTool(server: McpServer, svc: McpRequestServices): void {
+  server.registerTool(
+    "update_company_playbook",
+    {
+      title: "Update company playbook",
+      description:
+        "Change the sales playbook of the company this connection is signed in to: its monthly revenue target, its product terms and its sign-off steps. Only an owner or admin of the company can do this; members are refused. " +
+        "Give only the parts to change; a list you give replaces the whole list. Entries are stored as plain data and shown to the company's users in the company-playbook skill, quoted as the company's data. " +
+        "After a change, clients may ask each user to approve the updated skill again.",
+      inputSchema: z
+        .strictObject({
+          monthly_revenue_target: z
+            .union([
+              z
+                .string()
+                .regex(/^\d{1,12}(\.\d{1,2})?$/, "Use a plain amount like 25000 or 25000.50, with at most two decimals.")
+                .refine((t) => toCents(t) <= MAX_TARGET_CENTS, "That target is too large."),
+              z.null(),
+            ])
+            .optional()
+            .describe("The monthly revenue target in the company's currency, as a plain amount such as 25000.00, or null to remove the target."),
+          product_terms: z
+            .array(playbookItem)
+            .max(MAX_PRODUCT_TERMS, `At most ${MAX_PRODUCT_TERMS} product terms.`)
+            .optional()
+            .describe(`Product terms, one short line each, for example "Bulk bolts ship in boxes of 100." Up to ${MAX_PRODUCT_TERMS}. Replaces the current list; [] clears it.`),
+          sign_off_steps: z
+            .array(playbookItem)
+            .max(MAX_SIGN_OFF_STEPS, `At most ${MAX_SIGN_OFF_STEPS} sign-off steps.`)
+            .optional()
+            .describe(`Sign-off steps in order, one short line each, for example "Orders over 5000 need the sales manager's approval." Up to ${MAX_SIGN_OFF_STEPS}. Replaces the current list; [] clears it.`),
+        })
+        .refine((r) => r.monthly_revenue_target !== undefined || r.product_terms !== undefined || r.sign_off_steps !== undefined, "Give at least one part of the playbook to change."),
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ monthly_revenue_target, product_terms, sign_off_steps }) => {
+      try {
+        const p = await svc.company.updatePlaybook({
+          ...(monthly_revenue_target === undefined ? {} : { monthlyRevenueTargetCents: monthly_revenue_target === null ? null : toCents(monthly_revenue_target) }),
+          ...(product_terms === undefined ? {} : { productTerms: product_terms }),
+          ...(sign_off_steps === undefined ? {} : { signOffSteps: sign_off_steps }),
+        });
+        return {
+          content: text(`Playbook updated. ${describePlaybook(p)} The company-playbook skill now has this content; clients may ask users to approve it again.`),
+          structuredContent: { playbook: p },
+        };
+      } catch (err) {
+        if (err instanceof CompanyError) return refusal(err);
+        logFailure(svc, "update_company_playbook", err);
+        return fail("The playbook could not be saved right now. Nothing was changed. Try again shortly.");
+      }
+    },
+  );
+}
+
 // ---- Sales write tools (TENANCY.md section 8) --------------------------
 // create_customer, create_product and create_order add rows to the company
 // this connection is signed in to, and nothing else. Like the company
@@ -494,7 +607,7 @@ function registerSalesWriteTools(server: McpServer, svc: McpRequestServices, wri
     {
       title: "Create order",
       description:
-        "Create a sales order, with its lines, in the company this connection is signed in to. Only an owner or admin of the company can do this. Give a new order number, the customer ID (from create_customer) and one line per product SKU with a quantity. Each line's price is the product's current price; it cannot be set here. The order and all its lines are saved together, or nothing is saved.",
+        "Create a sales order, with its lines, in the company this connection is signed in to. Only an owner or admin of the company can do this. Give a new order number, the customer ID (from create_customer) and one line per product SKU with a quantity. Each line's price is the product's current price; it cannot be set here. The order and all its lines are saved together, or nothing is saved. Call it only when the user has asked for this order: no tool can change or cancel an order afterwards.",
       inputSchema: z.strictObject({
         order_number: z
           .string()
@@ -610,6 +723,7 @@ function registerSearchTools(server: McpServer, svc: McpRequestServices, policie
       description:
         "Find products of the company this connection is signed in to by what they are for or what they are like, using their descriptions, for example: something to cover a boat in the rain. " +
         "Returns the closest products with SKU, name, description, price and similarity. Name the SKU of any product you suggest. If nothing is close enough, say no product matches. " +
+        UNITS +
         "For an exact SKU or order number, use the other tools instead. Read-only.",
       inputSchema: z.strictObject({
         description: z.string().trim().min(3, "Describe the product in at least 3 characters.").max(PRODUCT_QUERY_MAX).describe("What the product is for or like, in plain words."),

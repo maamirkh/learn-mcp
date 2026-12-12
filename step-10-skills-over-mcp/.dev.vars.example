@@ -1,9 +1,9 @@
-# Local-only values for `wrangler dev`. Copy this file to .dev.vars (which is
+# Local-only values for `cf dev`. Copy this file to .dev.vars (which is
 # git-ignored) and fill in your own values. Never commit .dev.vars.
 
 # Signs Better Auth cookies and tokens. Generate your own long random value
 # locally (at least 32 characters); never reuse it for a deployed Worker.
 BETTER_AUTH_SECRET=replace-with-your-own-long-random-string
 
-# Where the Worker runs locally (the default `wrangler dev` address).
+# Where the Worker runs locally (the default `cf dev` address).
 BETTER_AUTH_URL=http://localhost:8787

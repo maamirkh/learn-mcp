@@ -128,7 +128,7 @@ describe("/mcp database routing", () => {
   it("fails closed with 503 when the dedicated binding is missing, with no shared fallback", async () => {
     enterprise();
     const r = recorder();
-    // wrangler.jsonc now declares HYPERDRIVE_ENTERPRISE_1, so the test
+    // cloudflare.config.ts declares HYPERDRIVE_ENTERPRISE_1, so the test
     // environment has it: take it out to model a Worker deployed without it.
     const missing = envWith({});
     delete (missing as unknown as Record<string, unknown>).HYPERDRIVE_ENTERPRISE_1;

@@ -22,6 +22,7 @@ import { registerSharedTenant } from "./data/tenant-registration";
 import type { TenantCatalog } from "./data/tenants";
 import { databaseFor, storageFor } from "./data/tenant-router";
 import { createSettingsStore, type SettingsStore } from "./data/settings";
+import { createPlaybookStore, type PlaybookStore } from "./data/playbook";
 import { createCompanyService } from "./company/service";
 import { tenantKey } from "./tenant";
 
@@ -58,6 +59,12 @@ export type WorkerDeps = {
    * and pass a recorder; the database function is tested on PGlite.
    */
   registerTenant?(env: Env, orgId: string): Promise<unknown>;
+  /**
+   * Builds the company's playbook store on the routed database (default: the
+   * Neon table, src/data/playbook.ts). Worker tests have no Postgres; the real
+   * one is tested on PGlite.
+   */
+  playbookStore?(opts: { db: TransactionalDatabase; orgId: string }): PlaybookStore;
 };
 
 export function createWorker(deps: WorkerDeps) {
@@ -133,6 +140,9 @@ export function createWorker(deps: WorkerDeps) {
             secret: env.BETTER_AUTH_SECRET,
             baseURL: env.BETTER_AUTH_URL,
             settings: (deps.settingsStore ?? createSettingsStore)({ db: database, orgId: tenant.orgId, cache: env.SETTINGS_CACHE, cacheKey: tenantKey(tenant, "settings") }),
+            // Step 10: the company playbook, in the same routed database. The
+            // company-playbook skill is built from it for this company only.
+            playbook: (deps.playbookStore ?? createPlaybookStore)({ db: database, orgId: tenant.orgId }),
           }),
         };
         return mcpHandler.fetch(request, { authInfo: { ...result.authInfo, extra: { ...result.authInfo.extra, ...services } } });

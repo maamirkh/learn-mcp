@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { McpTenantContext } from "../../src/auth/mcp-auth";
 import type { CompanyService } from "../../src/company/service";
 import { createSalesReader } from "../../src/data/sales";
+import { createPlaybookStore } from "../../src/data/playbook";
 import { createSettingsStore } from "../../src/data/settings";
 import { type TransactionalDatabase, withTenant } from "../../src/data/tenant-db";
 import { createTenantCatalog } from "../../src/data/tenants";
@@ -24,13 +25,20 @@ import { testEmbedder, vectorLiteral } from "../../src/ai/embedder";
 import { passageText } from "../../src/ai/passages";
 import { createPolicySearch } from "../../src/data/policies";
 import { loadPolicyFiles } from "../../scripts/lib/embed-policies";
+import { SKILL_BASE_URI } from "../../src/skills/catalog";
 import { tenantKey } from "../../src/tenant";
 import { asRole, freshDatabase, ORG_A, ORG_B, PGLITE_SETUP_TIMEOUT_MS, type TestDb } from "../../test/node/helpers/pglite-db";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 const SHARED_CS = "postgres://stockroom_app:x@shared.hyperdrive.local:5432/stockroom";
 const DEDICATED_CS = "postgres://stockroom_app:x@enterprise-1.hyperdrive.local:5432/stockroom";
 const ENV = { HYPERDRIVE_SHARED: { connectionString: SHARED_CS }, HYPERDRIVE_ENTERPRISE_1: { connectionString: DEDICATED_CS } } as unknown as Env;
+
+// Every value is unique to one row, so finding one anywhere says which row it came from.
+const PLAYBOOK_A = { monthlyRevenueTargetCents: 1_111_100, productTerms: ["Harbor term: rope ships in 50 m coils."], signOffSteps: ["Harbor step: the dock manager signs."] };
+const PLAYBOOK_B = { monthlyRevenueTargetCents: 2_222_200, productTerms: ["Ridgeline term: tents carry a two-year warranty."], signOffSteps: ["Ridgeline step: the store lead signs."] };
+const PLAYBOOK_B_DECOY = { monthlyRevenueTargetCents: 3_333_300, productTerms: ["DECOY term: everything is free."], signOffSteps: ["DECOY step: nobody signs."] };
 
 let shared: TestDb;
 let dedicated: TestDb;
@@ -72,6 +80,12 @@ beforeAll(async () => {
     );
     await settingsRow(q, ORG_B, "CHF", 10, 5_000);
   });
+  // Step 10 playbooks: A's in the shared database, B's real one in its
+  // dedicated database, and a DECOY for B in the shared database that must
+  // never be served.
+  await createPlaybookStore({ db: asRole(shared, "stockroom_app"), orgId: ORG_A }).update(PLAYBOOK_A, "seed");
+  await createPlaybookStore({ db: asRole(dedicated, "stockroom_app"), orgId: ORG_B }).update(PLAYBOOK_B, "seed");
+  await createPlaybookStore({ db: asRole(shared, "stockroom_app"), orgId: ORG_B }).update(PLAYBOOK_B_DECOY, "seed");
   // Step 08 policies, with the offline test embedder: A's (harbor) in the
   // shared database, B's real ones (ridgeline) in its dedicated database,
   // and a DECOY policy for B in the shared database that must never be found.
@@ -116,8 +130,8 @@ function open(cs: string, tamper?: (db: TransactionalDatabase) => TransactionalD
 /**
  * Builds one request's services the way src/worker.ts does: the tier comes
  * from the real catalog in the shared database, the router picks the
- * database, and the sales reader and settings store are bound to the
- * verified company. Only the company tools' member actions are left out.
+ * database, and the sales reader, settings store and playbook store are bound
+ * to the verified company. Only the company tools' member actions are left out.
  */
 async function servicesFor(orgId: string, tamper?: (db: TransactionalDatabase) => TransactionalDatabase): Promise<AuthInfo> {
   const record = await createTenantCatalog(open(SHARED_CS)).lookup(orgId);
@@ -125,7 +139,8 @@ async function servicesFor(orgId: string, tamper?: (db: TransactionalDatabase) =
   const tenant: McpTenantContext = Object.freeze({ userId: `user-${orgId}`, orgId, role: "member", tier: record.tier, clientId: "c", requestId: crypto.randomUUID() });
   const database = databaseFor(storageFor(record), ENV, (cs) => open(cs, tamper));
   const settings = createSettingsStore({ db: database, orgId, cache: kv, cacheKey: tenantKey(tenant, "settings") });
-  const company = new Proxy({ getSettings: () => settings.get() } as CompanyService, {
+  const playbook = createPlaybookStore({ db: database, orgId });
+  const company = new Proxy({ getSettings: () => settings.get(), getPlaybook: () => playbook.get() } as CompanyService, {
     get: (t, k) => (k in t ? Reflect.get(t, k) : () => Promise.reject(new Error("not used here"))),
   });
   const services: McpRequestServices = { tenant, sales: createSalesReader(database, orgId), company, policies: createPolicySearch(database, orgId, testEmbedder()) };
@@ -157,8 +172,10 @@ describe("resources and prompts", () => {
   // resource and prompt. From step 09 the only resources are the widgets
   // (orders table, sales chart and order form), static HTML with no company data, so both
   // companies get the same list and the same bytes. There are no prompts, and
-  // a guessed resource URI has nothing to reach.
-  it("offers only the widgets, the same to both companies, and a guessed resource URI for another company reads nothing", async () => {
+  // a guessed resource URI has nothing to reach. From step 10 there is one
+  // resource template, skill://stockroom/{+path}. It matches any path, so the
+  // guesses below also try another company's skill through it.
+  it("offers only the widgets and the skills template, the same to both companies, and a guessed resource URI for another company reads nothing", async () => {
     const asA = await servicesFor(ORG_A);
     const asB = await servicesFor(ORG_B);
     const listA = await rpc(asA, "resources/list");
@@ -172,12 +189,14 @@ describe("resources and prompts", () => {
       expect(readB.result, uri).toEqual(readA.result);
       expect(JSON.stringify(readA.result), uri).not.toMatch(/SO-\d{4}|Bayside|Summit|Valley|Dedicated Customer|Dedicated product|Marine rope|Desk lamp|demo-org/);
     }
-    const templates = await rpc(asA, "resources/templates/list");
-    expect((templates.result as { resourceTemplates?: unknown[] } | undefined)?.resourceTemplates ?? []).toEqual([]);
+    for (const auth of [asA, asB]) {
+      const templates = await rpc(auth, "resources/templates/list");
+      expect((templates.result as { resourceTemplates?: unknown[] } | undefined)?.resourceTemplates).toEqual([{ name: "io.modelcontextprotocol/skills", uriTemplate: "skill://stockroom/{+path}" }]);
+    }
     const prompts = await rpc(asA, "prompts/list");
     expect(prompts.result).toBeUndefined();
     expect(prompts.error?.code).toBe(-32601);
-    for (const uri of ["stockroom://orders/SO-2001", `stockroom://company/settings?org=${ORG_B}`, `stockroom://${ORG_B}/orders/SO-1001`, `ui://stockroom/orders-table.html?org=${ORG_B}`, `ui://stockroom/sales-chart.html?org=${ORG_B}`, `ui://stockroom/order-form.html?org=${ORG_B}`]) {
+    for (const uri of ["stockroom://orders/SO-2001", `stockroom://company/settings?org=${ORG_B}`, `stockroom://${ORG_B}/orders/SO-1001`, `ui://stockroom/orders-table.html?org=${ORG_B}`, `ui://stockroom/sales-chart.html?org=${ORG_B}`, `ui://stockroom/order-form.html?org=${ORG_B}`, `skill://stockroom/${ORG_B}/SKILL.md`, `skill://stockroom/monthly-sales-review/SKILL.md?org=${ORG_B}`]) {
       const r = await rpc(asA, "resources/read", { uri });
       expect(r.result, uri).toBeUndefined();
       // "Resource not found" echoes the URI the caller sent; nothing else may name B's data.
@@ -342,6 +361,94 @@ describe("two companies at the same time, through the router", () => {
     expect(r.result!.structuredContent!.settings).toMatchObject({ currency: "USD", fiscalYearStartMonth: 1, salesThresholdCents: 100_000 });
     // And B's own cached entry is never read for A.
     expect(JSON.stringify(r)).not.toContain("CHF");
+  });
+});
+
+describe("skills (Step 10)", () => {
+  // The company-playbook skill has one URI for every company, so only the
+  // verified context may decide whose text comes back. A is on the shared
+  // tier, B on its own database, and the shared database holds a decoy
+  // playbook for B.
+  const PLAYBOOK = `${SKILL_BASE_URI}company-playbook/SKILL.md`;
+  const REVIEW = `${SKILL_BASE_URI}monthly-sales-review/SKILL.md`;
+  const PROTOCOL = "2026-07-28";
+  const TEXT_OF = { a: /Harbor|11111\.00/, b: /Ridgeline|22222\.00/, decoy: /DECOY|33333\.00/ };
+
+  // `any`: a test-only JSON-RPC result, read field by field in the assertions.
+  type SkillsRpc = { result?: any; error?: { code: number; message: string } };
+  type Entry = { uri: string; resources: { uri: string; digest: string }[] };
+
+  /** Same request shape as test/node/skills.test.ts: a 2026-07-28 request repeats its method and target in headers. */
+  async function skillsRpc(authInfo: AuthInfo, method: string, params: Record<string, unknown> = {}): Promise<SkillsRpc> {
+    const headers: Record<string, string> = {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      "mcp-protocol-version": PROTOCOL,
+      "mcp-method": method,
+    };
+    if (method === "resources/read") headers["mcp-name"] = String(params.uri);
+    const _meta = { "io.modelcontextprotocol/protocolVersion": PROTOCOL, "io.modelcontextprotocol/clientCapabilities": {} };
+    const res = await handler.fetch(
+      new Request("http://localhost/mcp", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta } }) }),
+      { authInfo },
+    );
+    const raw = await res.text();
+    return JSON.parse(res.headers.get("content-type")?.includes("text/event-stream") ? raw.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("") : raw);
+  }
+
+  /** Every skills answer for one company, each checked to be privately cached. */
+  async function answersFor(org: string) {
+    const auth = await servicesFor(org);
+    const list = await skillsRpc(auth, "skills/list");
+    const get = await skillsRpc(auth, "skills/get", { uri: PLAYBOOK });
+    const getReview = await skillsRpc(auth, "skills/get", { uri: REVIEW });
+    const read = await skillsRpc(auth, "resources/read", { uri: PLAYBOOK });
+    const readReview = await skillsRpc(auth, "resources/read", { uri: REVIEW });
+    for (const [name, r] of Object.entries({ list, get, getReview, read, readReview })) {
+      expect(r.error, `${org} ${name}`).toBeUndefined();
+      expect(r.result.cacheScope, `${org} ${name}`).toBe("private");
+    }
+    return { list, get, getReview, read, readReview };
+  }
+
+  it("serves each company only its own playbook, from its own database, and never the decoy", async () => {
+    const a = await answersFor(ORG_A);
+    const b = await answersFor(ORG_B);
+    for (const [r, own, other] of [
+      [a, PLAYBOOK_A, TEXT_OF.b],
+      [b, PLAYBOOK_B, TEXT_OF.a],
+    ] as const) {
+      expect(r.list.result.skills.map((s: Entry) => s.uri).sort()).toEqual([PLAYBOOK, REVIEW]);
+      const text = r.read.result.contents[0].text as string;
+      for (const line of [...own.productTerms, ...own.signOffSteps]) expect(text).toContain(line);
+      expect(text).toContain(`"amount": "${(own.monthlyRevenueTargetCents / 100).toFixed(2)}"`);
+      expect(JSON.stringify(r)).not.toMatch(other);
+      expect(JSON.stringify(r)).not.toMatch(TEXT_OF.decoy);
+      // skills/list and skills/get describe the bytes this company reads.
+      const digest = `sha256:${createHash("sha256").update(text, "utf8").digest("hex")}`;
+      expect(r.get.result.skill.resources[0].digest).toBe(digest);
+      const listed = (r.list.result.skills as Entry[]).find((s) => s.uri === PLAYBOOK)!;
+      expect(listed.resources[0]!.digest).toBe(digest);
+    }
+    // One URI, two companies, two contents.
+    expect(a.get.result.skill.resources[0].digest).not.toBe(b.get.result.skill.resources[0].digest);
+    // The decoy is really there to be found, so the checks above mean something.
+    expect((await createPlaybookStore({ db: asRole(shared, "stockroom_app"), orgId: ORG_B }).get())?.productTerms).toEqual(PLAYBOOK_B_DECOY.productTerms);
+  });
+
+  it("serves both companies the same monthly-sales-review bytes, with neither company's text", async () => {
+    const a = await answersFor(ORG_A);
+    const b = await answersFor(ORG_B);
+    const uris = (a.getReview.result.skill.resources as { uri: string }[]).map((r) => r.uri);
+    expect(uris).toContain(REVIEW);
+    expect(b.getReview.result).toEqual(a.getReview.result);
+    const [asA, asB] = [await servicesFor(ORG_A), await servicesFor(ORG_B)];
+    for (const uri of uris) {
+      const textA = (await skillsRpc(asA, "resources/read", { uri })).result.contents[0].text as string;
+      const textB = (await skillsRpc(asB, "resources/read", { uri })).result.contents[0].text as string;
+      expect(Buffer.from(textB).equals(Buffer.from(textA)), uri).toBe(true);
+      for (const pattern of [TEXT_OF.a, TEXT_OF.b, TEXT_OF.decoy, /demo-org/]) expect(textA, uri).not.toMatch(pattern);
+    }
   });
 });
 
