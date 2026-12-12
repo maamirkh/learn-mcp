@@ -1,0 +1,34 @@
+# Step 09 checks: types, unit and tenancy tests, and the retrieval eval with
+# the offline test embedder (fails if it drops below evals/baseline.json).
+# Runs offline: no Cloudflare, Neon or Workers AI credentials are needed.
+name: step-09
+
+on:
+  push:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09.yml"
+  pull_request:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-09-generative-ui-mcp-apps
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: step-09-generative-ui-mcp-apps/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test

@@ -1,0 +1,22 @@
+{
+  "description": "Step 08 retrieval question set. Six questions per demo company: five that the company's own sample policies answer (expected document and line) and one they don't (abstain). Questions are worded the way a user would ask, not copied from the rules. productCodes compares search by meaning with search by words for exact product codes.",
+  "questions": [
+    { "id": "h1", "company": "harbor", "question": "Can I give a customer 12% off without asking anyone?", "expect": { "document": "discounts", "line": 1 } },
+    { "id": "h2", "company": "harbor", "question": "Who has to sign off on a 20 percent discount?", "expect": { "document": "discounts", "line": 2 } },
+    { "id": "h3", "company": "harbor", "question": "A customer wants to send back rope we cut to size for them. Is that allowed?", "expect": { "document": "returns", "line": 2 } },
+    { "id": "h4", "company": "harbor", "question": "How long does a trade customer have to pay an invoice?", "expect": { "document": "credit-terms", "line": 1 } },
+    { "id": "h5", "company": "harbor", "question": "Is there a reward for paying an invoice early?", "expect": { "document": "credit-terms", "line": 5 } },
+    { "id": "h6", "company": "harbor", "question": "What time does the warehouse open on Saturdays?", "expect": "abstain" },
+    { "id": "r1", "company": "ridgeline", "question": "What is the most a store associate can take off a sale without the manager?", "expect": { "document": "discounts", "line": 1 } },
+    { "id": "r2", "company": "ridgeline", "question": "Do loyalty members get money off?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "r3", "company": "ridgeline", "question": "Can someone bring back a rug without the box it came in?", "expect": { "document": "returns", "line": 2 } },
+    { "id": "r4", "company": "ridgeline", "question": "What happens if a shopper returns something but lost the receipt?", "expect": { "document": "returns", "line": 3 } },
+    { "id": "r5", "company": "ridgeline", "question": "Can an individual shopper buy on credit?", "expect": { "document": "credit-terms", "line": 2 } },
+    { "id": "r6", "company": "ridgeline", "question": "Can I bring my dog into the store?", "expect": "abstain" }
+  ],
+  "productCodes": [
+    { "company": "harbor", "query": "HS-ROPE-10", "expectSku": "HS-ROPE-10" },
+    { "company": "harbor", "query": "do we stock HS-CLEAT-S", "expectSku": "HS-CLEAT-S" },
+    { "company": "ridgeline", "query": "RR-RUG-02 price", "expectSku": "RR-RUG-02" }
+  ]
+}
