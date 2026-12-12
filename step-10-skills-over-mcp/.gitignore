@@ -1,0 +1,2 @@
+# Written by npm run build:widgets (scripts/build-widgets.mjs); never edit or commit it.
+src/mcp/widgets/bundles.generated.ts

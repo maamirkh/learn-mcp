@@ -1,0 +1,161 @@
+/* A compact form that follows the host's colours and theme, with fallbacks. */
+:root {
+  --form-accent: var(--color-text-info, #0969da);
+  --form-border: var(--color-border-primary, rgba(127, 127, 127, 0.4));
+  --form-notice: var(--color-background-info, rgba(9, 105, 218, 0.08));
+}
+
+:root[data-theme="dark"] {
+  --form-accent: var(--color-text-info, #4493f8);
+  --form-notice: var(--color-background-info, rgba(68, 147, 248, 0.15));
+}
+
+fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.order-form > fieldset {
+  display: grid;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.field {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+label,
+legend {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary, #656d76);
+}
+
+legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+input,
+select {
+  font: inherit;
+  color: inherit;
+  background: var(--color-background-primary, transparent);
+  border: 1px solid var(--form-border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  min-width: 0;
+}
+
+select option {
+  color: initial;
+}
+
+[aria-invalid="true"] {
+  border-color: var(--color-border-danger, #cf222e);
+}
+
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 90px auto;
+  gap: 6px;
+  align-items: end;
+  margin-bottom: 6px;
+}
+
+button {
+  font: inherit;
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--form-border);
+  background: var(--color-background-secondary, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  margin-top: 8px;
+  background: var(--form-accent);
+  border-color: var(--form-accent);
+  color: var(--color-text-inverse, #fff);
+  font-weight: 600;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #0969da);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.error {
+  font-size: 12px;
+}
+
+.notice {
+  background: var(--form-notice);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin: 0 0 8px;
+}
+
+.small {
+  font-size: 12px;
+}
+
+.estimate {
+  margin: 4px 0 0;
+}
+
+.created h2 {
+  font-size: 16px;
+  margin: 0 0 4px;
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 8px 0;
+}
+
+th,
+td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.25));
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+
+tbody th {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-text {
+  white-space: pre-wrap;
+}

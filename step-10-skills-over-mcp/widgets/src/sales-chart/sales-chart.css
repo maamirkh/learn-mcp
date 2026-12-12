@@ -1,0 +1,177 @@
+/* Chart colours: the host's semantic colours when it sends them, otherwise
+   fallbacks chosen for each theme (the host sets data-theme on <html>). */
+:root {
+  --chart-revenue: var(--color-text-info, #0969da);
+  --chart-pending: var(--color-text-warning, #9a6700);
+  --chart-paid: var(--color-text-info, #0969da);
+  --chart-shipped: var(--color-text-success, #1a7f37);
+  --chart-cancelled: var(--color-text-danger, #cf222e);
+  --chart-track: var(--color-background-secondary, rgba(127, 127, 127, 0.12));
+}
+
+:root[data-theme="dark"] {
+  --chart-revenue: var(--color-text-info, #4493f8);
+  --chart-pending: var(--color-text-warning, #d29922);
+  --chart-paid: var(--color-text-info, #4493f8);
+  --chart-shipped: var(--color-text-success, #3fb950);
+  --chart-cancelled: var(--color-text-danger, #f85149);
+  --chart-track: var(--color-background-secondary, rgba(127, 127, 127, 0.2));
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  margin-bottom: 8px;
+  font-size: 13px;
+}
+
+.range input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.4));
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 0 0 8px;
+}
+
+.tile {
+  border: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.25));
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.tile dt {
+  font-size: 12px;
+  color: var(--color-text-secondary, #656d76);
+}
+
+.tile dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart {
+  margin: 8px 0;
+}
+
+.chart figcaption,
+caption {
+  text-align: left;
+  font-weight: 600;
+  font-size: 13px;
+  padding-bottom: 4px;
+}
+
+.chart svg {
+  display: block;
+  max-width: 560px;
+  overflow: visible;
+}
+
+.chart-label,
+.chart-value {
+  font-size: 12px;
+  fill: currentColor;
+}
+
+.chart-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-track {
+  fill: var(--chart-track);
+}
+
+.chart-bar {
+  fill: var(--chart-revenue);
+}
+
+.tone-pending {
+  fill: var(--chart-pending);
+}
+.tone-paid {
+  fill: var(--chart-paid);
+}
+.tone-shipped {
+  fill: var(--chart-shipped);
+}
+.tone-cancelled {
+  fill: var(--chart-cancelled);
+}
+
+table {
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 8px 0;
+  min-width: 260px;
+}
+
+th,
+td {
+  padding: 4px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.25));
+}
+
+thead th {
+  color: var(--color-text-secondary, #656d76);
+  font-weight: 600;
+}
+
+tbody th {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font: inherit;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.4));
+  background: var(--color-background-secondary, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+button.link {
+  border: none;
+  background: none;
+  padding: 0;
+  text-decoration: underline;
+  color: var(--color-text-info, #0969da);
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #0969da);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.note {
+  font-size: 12px;
+}
+
+.summary-text {
+  white-space: pre-wrap;
+}
