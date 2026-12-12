@@ -1,0 +1,77 @@
+/* A compact table that follows the host's colours, with fallbacks. */
+.orders {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+caption {
+  text-align: left;
+  padding: 0 0 6px;
+  font-weight: 600;
+}
+
+th,
+td {
+  padding: 5px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.25));
+  white-space: nowrap;
+}
+
+thead th {
+  font-weight: 600;
+  color: var(--color-text-secondary, #656d76);
+}
+
+tbody th {
+  font-weight: 500;
+}
+
+/* Customer names can be long: let them wrap rather than widen the table. */
+td:nth-child(3) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: var(--color-background-secondary, rgba(127, 127, 127, 0.15));
+}
+
+.summary {
+  white-space: pre-wrap;
+}
+
+button {
+  margin-top: 8px;
+  padding: 5px 12px;
+  font: inherit;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-primary, rgba(127, 127, 127, 0.4));
+  background: var(--color-background-secondary, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--color-ring-primary, #0969da);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stockroom widget test host</title>
+    <style>
+      :root { color-scheme: light; --bg: #fafaf7; --panel: #fff; --text: #1f1e1d; --muted: #5e5d59; --line: #d9d8d3; }
+      :root[data-theme="dark"] { color-scheme: dark; --bg: #1a1a19; --panel: #262624; --text: #f5f4ef; --muted: #b7b5a9; --line: #4a4945; }
+      body { margin: 0; font: 14px system-ui, sans-serif; background: var(--bg); color: var(--text); }
+      header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: end; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+      header label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+      main { display: grid; grid-template-columns: minmax(320px, 680px) 1fr; gap: 16px; padding: 16px; }
+      #frame iframe { width: 100%; height: 200px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+      #log { list-style: none; margin: 0; padding: 0; font-size: 12px; max-height: 80vh; overflow: auto; }
+      #log li { padding: 4px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+      #log li.out strong { color: #2c7a3f; }
+      #log li.in strong { color: #2c5ea8; }
+      #log li.note strong { color: var(--muted); }
+      h2 { font-size: 13px; margin: 0 0 8px; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <label>Widget <select id="widget"></select></label>
+      <label>Sample result <select id="fixture"></select></label>
+      <label
+        >Widget's own tool calls
+        <select id="calls">
+          <option value="success">succeed</option>
+          <option value="isError">return isError</option>
+          <option value="reject">are rejected</option>
+        </select>
+      </label>
+      <label
+        >Theme
+        <select id="theme">
+          <option value="light">light</option>
+          <option value="dark">dark</option>
+        </select>
+      </label>
+      <label><span><input id="vars" type="checkbox" checked /> send host style variables</span></label>
+      <button id="reload" type="button">Reload widget</button>
+      <button id="resend" type="button">Send the result again</button>
+      <button id="clear" type="button">Clear log</button>
+    </header>
+    <main>
+      <section aria-label="Widget"><div id="frame"></div></section>
+      <section aria-label="Messages"><h2>Messages (newest first)</h2><ol id="log"></ol></section>
+    </main>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

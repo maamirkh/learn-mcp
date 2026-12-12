@@ -1,0 +1,616 @@
+{
+  "model": "@cf/baai/bge-m3",
+  "threshold": 0.58,
+  "metrics": {
+    "foundInTop3": 10,
+    "answerable": 10,
+    "abstainedCorrectly": 2,
+    "offTopic": 2,
+    "falseAbstentions": 0
+  },
+  "results": [
+    {
+      "q": {
+        "id": "h1",
+        "company": "harbor",
+        "question": "Can I give a customer 12% off without asking anyone?",
+        "expect": {
+          "document": "discounts",
+          "line": 1
+        }
+      },
+      "passages": [
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 1,
+          "text": "A sales representative may give a customer a discount of up to 15 percent of the order total without approval.",
+          "similarity": 0.685
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 2,
+          "text": "A discount above 15 percent needs written approval from the sales manager before the order is confirmed.",
+          "similarity": 0.573
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 3,
+          "text": "Orders of 50 units or more of a single product get an automatic volume discount of 5 percent.",
+          "similarity": 0.539
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "h2",
+        "company": "harbor",
+        "question": "Who has to sign off on a 20 percent discount?",
+        "expect": {
+          "document": "discounts",
+          "line": 2
+        }
+      },
+      "passages": [
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 2,
+          "text": "A discount above 15 percent needs written approval from the sales manager before the order is confirmed.",
+          "similarity": 0.67
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 1,
+          "text": "A sales representative may give a customer a discount of up to 15 percent of the order total without approval.",
+          "similarity": 0.594
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 3,
+          "text": "Orders of 50 units or more of a single product get an automatic volume discount of 5 percent.",
+          "similarity": 0.549
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "h3",
+        "company": "harbor",
+        "question": "A customer wants to send back rope we cut to size for them. Is that allowed?",
+        "expect": {
+          "document": "returns",
+          "line": 2
+        }
+      },
+      "passages": [
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 2,
+          "text": "Rope and other products cut to length on request cannot be returned.",
+          "similarity": 0.728
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 1,
+          "text": "Customers may return unused products within 30 days of delivery for a full refund.",
+          "similarity": 0.513
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 1,
+          "text": "A sales representative may give a customer a discount of up to 15 percent of the order total without approval.",
+          "similarity": 0.503
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "h4",
+        "company": "harbor",
+        "question": "How long does a trade customer have to pay an invoice?",
+        "expect": {
+          "document": "credit-terms",
+          "line": 1
+        }
+      },
+      "passages": [
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 1,
+          "text": "Approved trade customers pay invoices within 30 days of the invoice date (net 30).",
+          "similarity": 0.788
+        },
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 4,
+          "text": "Invoices unpaid 15 days after the due date put the account on hold until they are paid.",
+          "similarity": 0.662
+        },
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 3,
+          "text": "The standard credit limit for a trade customer is 10,000 dollars of unpaid invoices.",
+          "similarity": 0.642
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "h5",
+        "company": "harbor",
+        "question": "Is there a reward for paying an invoice early?",
+        "expect": {
+          "document": "credit-terms",
+          "line": 5
+        }
+      },
+      "passages": [
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 5,
+          "text": "Paying within 10 days of the invoice date earns an early payment discount of 2 percent.",
+          "similarity": 0.741
+        },
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 1,
+          "text": "Approved trade customers pay invoices within 30 days of the invoice date (net 30).",
+          "similarity": 0.641
+        },
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 2,
+          "text": "A new customer pays in advance for its first three orders before credit can be offered.",
+          "similarity": 0.594
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "h6",
+        "company": "harbor",
+        "question": "What time does the warehouse open on Saturdays?",
+        "expect": "abstain"
+      },
+      "passages": [
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 3,
+          "text": "Products damaged in transit must be reported within 48 hours of delivery, with photos.",
+          "similarity": 0.434
+        },
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 1,
+          "text": "Approved trade customers pay invoices within 30 days of the invoice date (net 30).",
+          "similarity": 0.429
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 5,
+          "text": "Refunds go back to the original payment method within 10 business days of receiving the return.",
+          "similarity": 0.416
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "r1",
+        "company": "ridgeline",
+        "question": "What is the most a store associate can take off a sale without the manager?",
+        "expect": {
+          "document": "discounts",
+          "line": 1
+        }
+      },
+      "passages": [
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 1,
+          "text": "A store associate may give a customer a discount of up to 10 percent of the order total without approval.",
+          "similarity": 0.666
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 2,
+          "text": "Any discount above 10 percent needs approval from the store manager, and never more than 20 percent.",
+          "similarity": 0.583
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 3,
+          "text": "Without a receipt, a return gets store credit only, at the lowest recent price.",
+          "similarity": 0.515
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "r2",
+        "company": "ridgeline",
+        "question": "Do loyalty members get money off?",
+        "expect": {
+          "document": "discounts",
+          "line": 3
+        }
+      },
+      "passages": [
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 3,
+          "text": "Loyalty members get 5 percent off every full-price purchase.",
+          "similarity": 0.697
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 5,
+          "text": "Gift cards and delivery fees are never discounted.",
+          "similarity": 0.505
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 1,
+          "text": "A store associate may give a customer a discount of up to 10 percent of the order total without approval.",
+          "similarity": 0.502
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "r3",
+        "company": "ridgeline",
+        "question": "Can someone bring back a rug without the box it came in?",
+        "expect": {
+          "document": "returns",
+          "line": 2
+        }
+      },
+      "passages": [
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 2,
+          "text": "Rugs and lamps must come back in their original packaging to be accepted.",
+          "similarity": 0.651
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 3,
+          "text": "Without a receipt, a return gets store credit only, at the lowest recent price.",
+          "similarity": 0.541
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 1,
+          "text": "Customers may return products within 14 days of purchase with a receipt for a refund.",
+          "similarity": 0.485
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "r4",
+        "company": "ridgeline",
+        "question": "What happens if a shopper returns something but lost the receipt?",
+        "expect": {
+          "document": "returns",
+          "line": 3
+        }
+      },
+      "passages": [
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 3,
+          "text": "Without a receipt, a return gets store credit only, at the lowest recent price.",
+          "similarity": 0.671
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 1,
+          "text": "Customers may return products within 14 days of purchase with a receipt for a refund.",
+          "similarity": 0.622
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 4,
+          "text": "Customers pay return shipping for online orders unless the product arrived damaged.",
+          "similarity": 0.565
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "r5",
+        "company": "ridgeline",
+        "question": "Can an individual shopper buy on credit?",
+        "expect": {
+          "document": "credit-terms",
+          "line": 2
+        }
+      },
+      "passages": [
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 2,
+          "text": "Individual shoppers pay in full at checkout; Ridgeline Retail does not offer them credit.",
+          "similarity": 0.67
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 3,
+          "text": "Without a receipt, a return gets store credit only, at the lowest recent price.",
+          "similarity": 0.563
+        },
+        {
+          "document": "credit-terms",
+          "title": "Credit terms",
+          "line": 3,
+          "text": "The credit limit for a business account is 3,000 dollars of unpaid invoices.",
+          "similarity": 0.531
+        }
+      ]
+    },
+    {
+      "q": {
+        "id": "r6",
+        "company": "ridgeline",
+        "question": "Can I bring my dog into the store?",
+        "expect": "abstain"
+      },
+      "passages": [
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 2,
+          "text": "Any discount above 10 percent needs approval from the store manager, and never more than 20 percent.",
+          "similarity": 0.51
+        },
+        {
+          "document": "discounts",
+          "title": "Discounts",
+          "line": 1,
+          "text": "A store associate may give a customer a discount of up to 10 percent of the order total without approval.",
+          "similarity": 0.47
+        },
+        {
+          "document": "returns",
+          "title": "Returns",
+          "line": 3,
+          "text": "Without a receipt, a return gets store credit only, at the lowest recent price.",
+          "similarity": 0.464
+        }
+      ]
+    }
+  ],
+  "sweep": [
+    {
+      "threshold": 0.05,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.1,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.15,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.2,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.25,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.3,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.35,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.4,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 0,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.45,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 1,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.5,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 1,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.55,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.6,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.65,
+      "metrics": {
+        "foundInTop3": 10,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 0
+      }
+    },
+    {
+      "threshold": 0.7,
+      "metrics": {
+        "foundInTop3": 3,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 7
+      }
+    },
+    {
+      "threshold": 0.75,
+      "metrics": {
+        "foundInTop3": 1,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 9
+      }
+    },
+    {
+      "threshold": 0.8,
+      "metrics": {
+        "foundInTop3": 0,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 10
+      }
+    },
+    {
+      "threshold": 0.85,
+      "metrics": {
+        "foundInTop3": 0,
+        "answerable": 10,
+        "abstainedCorrectly": 2,
+        "offTopic": 2,
+        "falseAbstentions": 10
+      }
+    }
+  ],
+  "codes": [
+    {
+      "company": "harbor",
+      "query": "HS-ROPE-10",
+      "expectSku": "HS-ROPE-10",
+      "byMeaning": "HS-ROPE-10",
+      "byMeaningSimilarity": 0.454,
+      "byMeaningPasses": true,
+      "byWords": "HS-ROPE-10"
+    },
+    {
+      "company": "harbor",
+      "query": "do we stock HS-CLEAT-S",
+      "expectSku": "HS-CLEAT-S",
+      "byMeaning": "HS-CLEAT-S",
+      "byMeaningSimilarity": 0.437,
+      "byMeaningPasses": false,
+      "byWords": "HS-CLEAT-S"
+    },
+    {
+      "company": "ridgeline",
+      "query": "RR-RUG-02 price",
+      "expectSku": "RR-RUG-02",
+      "byMeaning": "RR-RUG-02",
+      "byMeaningSimilarity": 0.399,
+      "byMeaningPasses": false,
+      "byWords": "RR-RUG-02"
+    }
+  ]
+}

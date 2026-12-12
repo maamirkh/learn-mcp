@@ -1,0 +1,28 @@
+/* Shared widget styles. Colours use the host's CSS variables when it sends
+   them, with plain fallbacks, and follow the theme the host sets on <html>. */
+:root {
+  color-scheme: light dark;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 14px;
+  color: var(--color-text-primary, #1f2328);
+  background: var(--color-background-primary, transparent);
+}
+
+:root[data-theme="dark"] {
+  color: var(--color-text-primary, #e6edf3);
+}
+
+body {
+  margin: 0;
+  /* Keep content clear of notches and the composer (set by useWidgetApp). */
+  padding: calc(8px + var(--safe-area-top, 0px)) calc(12px + var(--safe-area-right, 0px))
+    calc(8px + var(--safe-area-bottom, 0px)) calc(12px + var(--safe-area-left, 0px));
+}
+
+.muted {
+  color: var(--color-text-secondary, #656d76);
+}
+
+.error {
+  color: var(--color-text-danger, #cf222e);
+}
