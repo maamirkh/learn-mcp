@@ -46,3 +46,22 @@ This publishes the Worker `learn-mcp-step-01` to my workers.dev subdomain. The M
 
 - Under the 2026-07-28 spec there is no `initialize` handshake. Each request carries the protocol version and client info in `params._meta`, and the `Mcp-Method` and `Mcp-Name` headers must match the body, or the server answers 400.
 - A single `McpServer` at module level would be shared by overlapping requests in the same isolate, so replies could mix. Building one per request keeps them apart, and anything that must last belongs in a store (KV, D1, Neon or a Durable Object), not in memory.
+
+## Practice questions
+
+Practice: 1 B, 2 D, 3 A, 4 A, 5 A, 6 C, 7 B, 8 D, 9 B, 10 C, 11 D, 12 C, 13 A, 14 A, 15 B
+
+Score: 13 out of 15.
+
+| Question | My answer | Right answer | Domain | What to read |
+| --- | --- | --- | --- | --- |
+| 4 | A | C | Domain 8, Tools and MCP (8.2 MCP Server Development and Integration) | [17.4 What if a different copy answers the next call?](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/stateless-servers/) |
+| 15 | B | D | Domain 8, Tools and MCP (8.2 MCP Server Development and Integration) | [Field guide F8, The protocol in detail](https://agentfactory.panaversity.org/building-ai-workers/connectors-and-mcp/field-guide-connectors/#f8-the-protocol-in-detail) |
+
+Both misses are about the same idea: the 2026-07-28 spec removed protocol sessions, the `initialize` handshake and the `Mcp-Session-Id` header. The server keeps no session, each request carries its own protocol version and client capabilities in `_meta`, and a client learns what the server supports with `server/discover`.
+
+## Reflection
+
+- **What I learned:** I learned how tools are built and how the model knows which tool to use, and whether to use one tool or more than one. That only works when the tool description and schema are right, because the model reads the description and schema and then decides.
+- **What was hard and how I got past it:** Understanding the workflow of a tool was a bit hard, but with practice my understanding will get better.
+- **What I will learn next:** There is still a lot more to learn. This is only the start of the journey.
